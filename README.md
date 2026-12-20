@@ -1,7 +1,8 @@
 # OpenCirnix
 This is an open source version of the Warcraft 3 external program "Cirnix".
 
-Fork for Localization. (Traditional Chinese)
+Fork for i18n & improvement
+
 Community: [Fate/Another Global](https://discord.gg/9YZkDjTjDW)
 
 **Using IDE: Visual Studio 2019**
