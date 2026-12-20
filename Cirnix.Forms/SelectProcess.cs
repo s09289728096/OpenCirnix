@@ -1,4 +1,5 @@
 ﻿using Cirnix.Global;
+using Cirnix.Global.Localization;
 using Cirnix.Memory;
 using MetroFramework.Forms;
 using System;
@@ -9,23 +10,37 @@ using static Cirnix.Memory.Component;
 
 namespace Cirnix.Forms
 {
-    internal sealed partial class SelectProcess : MetroForm
+    internal sealed partial class SelectProcess : MetroForm, ILocalizable
     {
         private readonly List<Process> procs = new List<Process>();
+        private bool _localeSubscribed;
 
         internal SelectProcess()
         {
             InitializeComponent();
+            Icon = Global.Properties.Resources.CirnixIcon;
+
+            SubscribeLocale();
+            ApplyLocale();
+
             procs.AddRange(Process.GetProcessesByName("Warcraft III"));
             procs.AddRange(Process.GetProcessesByName("war3"));
+
+            ProcessList.BeginUpdate();
             try
             {
-                ProcessList.BeginUpdate();
                 foreach (Process p in procs)
                 {
-                    string[] row = { p.Id.ToString(), p.ProcessName };
-                    ListViewItem newitem = new ListViewItem(row) { Tag = p };
-                    ProcessList.Items.Add(newitem);
+                    try
+                    {
+                        string[] row = { p.Id.ToString(), p.ProcessName };
+                        ListViewItem newitem = new ListViewItem(row) { Tag = p };
+                        ProcessList.Items.Add(newitem);
+                    }
+                    catch
+                    {
+                        // Process may have exited between enumeration and inspection.
+                    }
                 }
             }
             finally
@@ -34,35 +49,113 @@ namespace Cirnix.Forms
             }
         }
 
+        private void SubscribeLocale()
+        {
+            if (!_localeSubscribed)
+            {
+                Locale.LanguageChanged += OnLanguageChanged;
+                _localeSubscribed = true;
+            }
+        }
+
+        private void CleanupLocaleSubscription()
+        {
+            if (_localeSubscribed)
+            {
+                Locale.LanguageChanged -= OnLanguageChanged;
+                _localeSubscribed = false;
+            }
+        }
+
+        private void OnLanguageChanged()
+        {
+            if (IsDisposed || Disposing) return;
+            if (InvokeRequired)
+            {
+                if (IsHandleCreated)
+                {
+                    try
+                    {
+                        BeginInvoke(new Action(ApplyLocale));
+                    }
+                    catch (ObjectDisposedException) { }
+                    catch (InvalidOperationException) { }
+                }
+                return;
+            }
+            ApplyLocale();
+        }
+
+        public void ApplyLocale()
+        {
+            if (IsDisposed || Disposing) return;
+
+            Text = Locale.T("SelectProcess.Title");
+            metroLabel1.Text = Locale.T("SelectProcess.Hint1");
+            metroLabel2.Text = Locale.T("SelectProcess.Hint2");
+            metroLabel3.Text = Locale.T("SelectProcess.Hint3");
+            SelectButton.Text = Locale.T("SelectProcess.BtnSelect");
+        }
 
         private void Select_Click(object sender, EventArgs e)
         {
-            Process proc = ProcessList.FocusedItem.Tag as Process;
-            //MetroDialog.OK("지정 완료", $"{proc.ProcessName} ({proc.Id}) 가 지정되었습니다.");
-            
-            switch (GameModule.InitWarcraft3Info(proc))
+            ListViewItem item = ProcessList.FocusedItem;
+            if (item == null && ProcessList.SelectedItems.Count > 0)
+                item = ProcessList.SelectedItems[0];
+
+            if (item == null || !(item.Tag is Process proc))
+                return;
+
+            string procName;
+            int procId;
+            try
+            {
+                procName = proc.ProcessName;
+                procId = proc.Id;
+            }
+            catch
+            {
+                MetroDialog.OK(Locale.T("Common.Error"), Locale.T("SelectProcess.InitFailMsg"));
+                Close();
+                return;
+            }
+
+            // InitWarcraft3Info takes ownership on OK and disposes proc on Closed/Error.
+            procs.Remove(proc);
+            WarcraftState state = GameModule.InitWarcraft3Info(proc);
+
+            switch (state)
             {
                 case WarcraftState.OK:
                     Warcraft3Info.Refresh();
                     GameModule.GetOffset();
-                    MetroDialog.OK("지정 완료", $"{proc.ProcessName} ({proc.Id}) 가 지정되었습니다.");
+                    MetroDialog.OK(
+                        Locale.T("SelectProcess.AssignedTitle"),
+                        Locale.T("SelectProcess.AssignedMsg", procName, procId));
                     break;
                 case WarcraftState.Closed:
-                    MetroDialog.OK("오류", $"{proc.ProcessName} ({proc.Id}) 는 이미 화면이 종료된 상태이므로 강제로 프로세스를 종료합니다.");
+                    MetroDialog.OK(
+                        Locale.T("Common.Error"),
+                        Locale.T("SelectProcess.TerminatedMsg", procName, procId));
                     break;
                 case WarcraftState.Error:
-                    MetroDialog.OK("오류", "프로세스를 초기화 하는데에 실패했습니다.");
+                    MetroDialog.OK(
+                        Locale.T("Common.Error"),
+                        Locale.T("SelectProcess.InitFailMsg"));
                     break;
             }
-            
-            procs.Remove(proc);
-            Close();                                
+
+            Close();
         }
 
         private void SelectProcess_FormClosing(object sender, FormClosingEventArgs e)
         {
-            foreach (var item in procs)
-                item.Dispose();
+            CleanupLocaleSubscription();
+            for (int i = 0; i < procs.Count; i++)
+            {
+                try { procs[i]?.Dispose(); } catch { }
+            }
+            procs.Clear();
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Cirnix.Global;
 
 using static Cirnix.Memory.Component;
-using static Cirnix.Memory.NativeMethods;
 
 namespace Cirnix.Memory
 {
@@ -17,83 +16,95 @@ namespace Cirnix.Memory
             if (!isForced && GameDllOffset != IntPtr.Zero) return;
             GameDllOffset = IntPtr.Zero;
             StormDllOffset = IntPtr.Zero;
-            if (Warcraft3Info.Process == null) return;
-            foreach (ProcessModule module in Warcraft3Info.Process.Modules)
+            Process proc = Warcraft3Info.Process;
+            if (proc == null) return;
+            try
             {
-                switch (module.ModuleName.ToLower())
+                foreach (ProcessModule module in proc.Modules)
                 {
-                    case "game.dll": GameDllOffset = module.BaseAddress; break;
-                    case "storm.dll": StormDllOffset = module.BaseAddress; break;
+                    if (string.Equals(module.ModuleName, "game.dll", StringComparison.OrdinalIgnoreCase))
+                        GameDllOffset = module.BaseAddress;
+                    else if (string.Equals(module.ModuleName, "storm.dll", StringComparison.OrdinalIgnoreCase))
+                        StormDllOffset = module.BaseAddress;
                 }
+            }
+            catch
+            {
+                GameDllOffset = IntPtr.Zero;
+                StormDllOffset = IntPtr.Zero;
             }
         }
 
         public static bool WarcraftCheck()
         {
-            byte[] lpBuffer = new byte[1];
             IntPtr baseAddress = Warcraft3Info.BaseAddress;
             if (baseAddress == IntPtr.Zero) return false;
-            try
-            {
-                return ReadProcessMemory(Warcraft3Info.Handle, baseAddress, lpBuffer, 1, out _) && lpBuffer[0] > 0;
-            }
-            catch
-            {
-                return false;
-            }
+            return TryReadByte(baseAddress, out byte value) && value > 0;
         }
 
-        public static async Task<WarcraftState> StartWarcraft3(string path, int windowState = 0)
+        public static Task<WarcraftState> StartWarcraft3(string path, int windowState = 0)
         {
             Global.Registry.Warcraft.SetFullQualityGraphics();
-            string EXEPath = $"{path}\\JNLoader.exe";
-            string updaterPath = $"{path}\\JNUpdater.exe";
-            if (!File.Exists(EXEPath) || !File.Exists(updaterPath))
+            string exePath = Path.Combine(path, "JNLoader.exe");
+            string updaterPath = Path.Combine(path, "JNUpdater.exe");
+            if (!File.Exists(exePath) || !File.Exists(updaterPath))
             {
                 try
                 {
                     if (File.Exists(updaterPath))
                         File.Delete(updaterPath);
                     File.WriteAllBytes(updaterPath, Properties.Resources.JNUpdater);
-                    ProcessStartInfo info = new ProcessStartInfo("JNUpdater.exe", "-updateonly -force");
-                    info.WorkingDirectory = path;
+                    ProcessStartInfo info = new ProcessStartInfo("JNUpdater.exe", "-updateonly -force")
+                    {
+                        WorkingDirectory = path
+                    };
                     using (Process proc = Process.Start(info))
                     {
-                        proc.WaitForExit();
-                        int ExitCode = proc.ExitCode;
-                        if (ExitCode >> 16 < 0 || ExitCode << 16 >> 16 < 0)
+                        if (proc == null)
                         {
-                            MetroDialog.OK("오류", "JNLoader 설치에 실패했습니다.\n백신에 의해 차단됬을 수도 있습니다.");
-                            return 0;
+                            MetroDialog.OK(Locale.T("Common.Error"), Locale.T("Memory.GameModule.JnLoaderInstallFailed"));
+                            return Task.FromResult<WarcraftState>(0);
+                        }
+                        proc.WaitForExit();
+                        int exitCode = proc.ExitCode;
+                        if (exitCode >> 16 < 0 || exitCode << 16 >> 16 < 0)
+                        {
+                            MetroDialog.OK(Locale.T("Common.Error"), Locale.T("Memory.GameModule.JnLoaderInstallFailed"));
+                            return Task.FromResult<WarcraftState>(0);
                         }
                     }
                 }
-                catch { return 0; }
+                catch
+                {
+                    return Task.FromResult<WarcraftState>(0);
+                }
             }
 
-            string WindowsStateString;
+            string windowsStateString;
             switch (windowState)
             {
-                case 0: WindowsStateString = "-windows"; break;
-                case 1: WindowsStateString = string.Empty; break;
-                case 2: WindowsStateString = "-nativefullscr"; break;
-                default: return 0;
+                case 0: windowsStateString = "-windows"; break;
+                case 1: windowsStateString = string.Empty; break;
+                case 2: windowsStateString = "-nativefullscr"; break;
+                case 3: windowsStateString = "-opengl"; break;
+                default: return Task.FromResult<WarcraftState>(0);
             }
             try
             {
-                using (Process proc = Process.Start(EXEPath, WindowsStateString))
+                using (Process proc = Process.Start(exePath, windowsStateString))
                 {
+                    if (proc == null) return Task.FromResult(WarcraftState.Error);
                     proc.WaitForExit();
                     int procId = proc.ExitCode;
-                    if (procId <= 0) return WarcraftState.Error;
-                    return InitWarcraft3Info(procId);
+                    if (procId <= 0) return Task.FromResult(WarcraftState.Error);
+                    return Task.FromResult(InitWarcraft3Info(procId));
                 }
             }
             catch (ArgumentException ex)
             {
-                MetroDialog.OK("오류", "Warcraft III를 실행하지 못했습니다.\nCirnix를 다시 실행시켜주세요.");
+                MetroDialog.OK(Locale.T("Common.Error"), Locale.T("Memory.GameModule.War3LaunchFailed"));
                 ExceptionSender.ExceptionSendAsync(ex);
-                return 0;
+                return Task.FromResult<WarcraftState>(0);
             }
         }
 
@@ -108,10 +119,14 @@ namespace Cirnix.Memory
                     procs = Process.GetProcessesByName("war3");
                     if (procs.Length == 0)
                     {
-                        if (Warcraft3Info.Process != null)
+                        if (Warcraft3Info.IsAttached)
                             Warcraft3Info.Reset();
                         return WarcraftState.Closed;
                     }
+                }
+                for (int i = 1; i < procs.Length; i++)
+                {
+                    try { procs[i]?.Dispose(); } catch { }
                 }
                 return InitWarcraft3Info(procs[0]);
             }
@@ -123,6 +138,7 @@ namespace Cirnix.Memory
 
         public static WarcraftState InitWarcraft3Info(string name)
         {
+            if (string.IsNullOrEmpty(name)) return WarcraftState.Closed;
             Process[] procs = Process.GetProcessesByName(name);
             if (procs.Length == 0)
             {
@@ -130,28 +146,50 @@ namespace Cirnix.Memory
                     Warcraft3Info.Reset();
                 return WarcraftState.Closed;
             }
+            for (int i = 1; i < procs.Length; i++)
+            {
+                try { procs[i]?.Dispose(); } catch { }
+            }
             return InitWarcraft3Info(procs[0]);
         }
 
-        public static WarcraftState InitWarcraft3Info(int id) => InitWarcraft3Info(Process.GetProcessById(id));
-
-        public static WarcraftState InitWarcraft3Info(Process proc)
+        public static WarcraftState InitWarcraft3Info(int id)
         {
             try
             {
-                if (proc.HasExited)
-                {
-                    try { proc.Kill(); } catch { }
-                    return WarcraftState.Closed;
-                }
-                Warcraft3Info.Process = proc;
-                if (Warcraft3Info.Process == null)
-                    return WarcraftState.Error;
-                return WarcraftState.OK;
+                return InitWarcraft3Info(Process.GetProcessById(id));
             }
             catch
             {
                 return WarcraftState.Error;
+            }
+        }
+
+        public static WarcraftState InitWarcraft3Info(Process proc)
+        {
+            if (proc == null) return WarcraftState.Closed;
+            bool ownershipTransferred = false;
+            try
+            {
+                if (proc.HasExited)
+                    return WarcraftState.Closed;
+
+                Warcraft3Info.Process = proc;
+                if (ReferenceEquals(Warcraft3Info.Process, proc))
+                    ownershipTransferred = true;
+
+                return Warcraft3Info.IsAttached ? WarcraftState.OK : WarcraftState.Error;
+            }
+            catch
+            {
+                return WarcraftState.Error;
+            }
+            finally
+            {
+                if (!ownershipTransferred)
+                {
+                    try { proc.Dispose(); } catch { }
+                }
             }
         }
     }

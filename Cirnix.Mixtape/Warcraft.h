@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <cmath>
 #include <vector>
 #include "Functions.h"
 #include "Dream UI.h"
@@ -11,6 +12,9 @@
 #include "States.h"
 #include "HotKeys.h"
 #include "Warcraft Functions.h"
+
+extern HMODULE g_hModule;
+extern wchar_t g_IniPathW[MAX_PATH];
 
 const HWND  hWnd      = FindWindow(TEXT("Warcraft III"), NULL);
 const DWORD dwGameDll = (DWORD)GetModuleHandle(TEXT("Game.dll"));

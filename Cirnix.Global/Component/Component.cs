@@ -1,7 +1,7 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using static Cirnix.Global.NativeMethods;
 
 namespace Cirnix.Global
 {
@@ -49,7 +49,7 @@ namespace Cirnix.Global
             public int Y {
                 get => Top;
                 set {
-                    Bottom -= Top - value; 
+                    Bottom -= Top - value;
                     Top = value;
                 }
             }
@@ -74,9 +74,9 @@ namespace Cirnix.Global
 
             public Size Size {
                 get => new Size(Width, Height);
-                set { 
-                    Width = value.Width; 
-                    Height = value.Height; 
+                set {
+                    Width = value.Width;
+                    Height = value.Height;
                 }
             }
 
@@ -92,10 +92,10 @@ namespace Cirnix.Global
 
             public override bool Equals(object obj)
             {
-                if (obj is RECT)
-                    return Equals((RECT)obj);
-                else if (obj is Rectangle)
-                    return Equals(new RECT((Rectangle)obj));
+                if (obj is RECT r)
+                    return Equals(r);
+                if (obj is Rectangle rect)
+                    return Equals(new RECT(rect));
                 return false;
             }
 
@@ -123,8 +123,7 @@ namespace Cirnix.Global
 
         public static string GetLastErrorMessage()
         {
-            FormatMessage(0x1300, IntPtr.Zero, GetLastError(), 0x400, out string errmsg, 260, IntPtr.Zero);
-            return errmsg;
+            return new Win32Exception(Marshal.GetLastWin32Error()).Message;
         }
     }
 }

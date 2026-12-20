@@ -35,17 +35,30 @@
 
 DWORD WarcraftVersion()
 {
-	DWORD dwHandle = NULL;
-	DWORD dwLen    = GetFileVersionInfoSize(TEXT("Game.dll"), &dwHandle);
+	const wchar_t *targetPath = L"Game.dll";
+	wchar_t modulePath[MAX_PATH] = {};
+	HMODULE hGameDll = GetModuleHandleW(L"Game.dll");
+	if (hGameDll != NULL)
+	{
+		DWORD pathLen = GetModuleFileNameW(hGameDll, modulePath, _countof(modulePath));
+		if (pathLen > 0 && pathLen < _countof(modulePath))
+			targetPath = modulePath;
+	}
 
-	LPVOID lpData = new char[dwLen];
-	GetFileVersionInfo(TEXT("Game.dll"), dwHandle, dwLen, lpData);
+	DWORD dwHandle = 0;
+	DWORD dwLen    = GetFileVersionInfoSizeW(targetPath, &dwHandle);
+	if (dwLen == 0)
+		return 0;
 
-	LPBYTE lpBuffer = NULL;
-	UINT   uLen     = NULL;
-	VerQueryValue(lpData, TEXT("\\"), (LPVOID *)&lpBuffer, &uLen);
+	std::vector<BYTE> data(dwLen);
+	if (!GetFileVersionInfoW(targetPath, dwHandle, dwLen, data.data()))
+		return 0;
 
-	VS_FIXEDFILEINFO *Version = (VS_FIXEDFILEINFO *)lpBuffer;
+	LPVOID lpBuffer = NULL;
+	UINT   uLen     = 0;
+	if (!VerQueryValueW(data.data(), L"\\", &lpBuffer, &uLen) || lpBuffer == NULL || uLen < sizeof(VS_FIXEDFILEINFO))
+		return 0;
 
+	const VS_FIXEDFILEINFO *Version = static_cast<const VS_FIXEDFILEINFO *>(lpBuffer);
 	return LOWORD(Version->dwFileVersionLS);
 }

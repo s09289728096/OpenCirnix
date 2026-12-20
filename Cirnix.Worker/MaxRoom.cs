@@ -7,19 +7,21 @@ using static Cirnix.Global.SoundManager;
 using static Cirnix.Memory.Message;
 using static Cirnix.Memory.States;
 
-
 namespace Cirnix.Worker
 {
     internal static class MaxRoom
     {
+        private static readonly object Sync = new object();
         private static readonly Timer Timer;
         private static readonly HangWatchdog Worker;
         private static int MaxCount;
-        internal static bool IsRunning { get; private set; } = false;
+
+        internal static bool IsRunning { get; private set; }
+
         static MaxRoom()
         {
             Worker = new HangWatchdog(0, 0, 0);
-            Worker.Condition = () => IsRunning && MaxCount <= PlayerCount;
+            Worker.Condition = () => IsRunning && TryGetPlayerCount(out int count) && MaxCount <= count;
             Worker.Actions += Actions;
 
             Timer = new Timer(state => Worker.Check());
@@ -27,16 +29,28 @@ namespace Cirnix.Worker
 
         internal static void RunWorkerAsync(int count)
         {
-            if (IsRunning || count == 0) return;
+            if (count <= 0) return;
+            lock (Sync)
+            {
+                if (IsRunning) return;
+                MaxCount = count;
+                IsRunning = true;
+            }
             Timer.Change(0, 500);
-            IsRunning = true;
-            MaxCount = count;
             Worker.Check();
         }
 
         internal static void CancelAsync()
         {
-            if (!IsRunning) return;
+            lock (Sync)
+            {
+                if (!IsRunning) return;
+                CancelAsyncLocked();
+            }
+        }
+
+        private static void CancelAsyncLocked()
+        {
             Worker.Reset();
             Timer.Change(Timeout.Infinite, Timeout.Infinite);
             IsRunning = false;
@@ -47,15 +61,22 @@ namespace Cirnix.Worker
         {
             try
             {
-                CancelAsync();
-                SendMsg(true, $"'{MaxCount}'명 이상이 되었습니다.");
+                int triggeredCount;
+                lock (Sync)
+                {
+                    if (!IsRunning) return;
+                    // Capture count BEFORE CancelAsync resets MaxCount to 0.
+                    triggeredCount = MaxCount;
+                    CancelAsyncLocked();
+                }
+
+                SendMsg(true, Locale.T("Worker.MaxRoom.Triggered", triggeredCount));
                 Play(Resources.max);
             }
             catch
             {
-                SendMsg(true, "실행 도중 문제가 발생했습니다.");
+                SendMsg(true, Locale.T("Worker.Error.Exception"));
             }
         }
     }
 }
-

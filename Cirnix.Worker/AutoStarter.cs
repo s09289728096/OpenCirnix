@@ -1,4 +1,5 @@
-﻿using System.Threading;
+﻿using System;
+using System.Threading;
 
 using Cirnix.Global;
 using Cirnix.Global.Properties;
@@ -13,14 +14,18 @@ namespace Cirnix.Worker
 {
     internal static class AutoStarter
     {
+        private static readonly object Sync = new object();
         private static readonly Timer Timer;
         private static readonly HangWatchdog Worker;
         private static int RequireCount;
-        internal static bool IsRunning { get; private set; } = false;
+        private static int _countdownActive;
+
+        internal static bool IsRunning { get; private set; }
+
         static AutoStarter()
         {
             Worker = new HangWatchdog(0, 0, 0);
-            Worker.Condition = () => IsRunning && RequireCount <= PlayerCount;
+            Worker.Condition = () => IsRunning && TryGetPlayerCount(out int count) && RequireCount <= count;
             Worker.Actions += Actions;
 
             Timer = new Timer(state => Worker.Check());
@@ -28,16 +33,28 @@ namespace Cirnix.Worker
 
         internal static void RunWorkerAsync(int count)
         {
-            if (IsRunning) return;
+            if (count <= 0) return;
+            lock (Sync)
+            {
+                if (IsRunning) return;
+                RequireCount = count;
+                IsRunning = true;
+            }
             Timer.Change(0, 500);
-            IsRunning = true;
-            RequireCount = count;
             Worker.Check();
         }
 
         internal static void CancelAsync()
         {
-            if (!IsRunning) return;
+            lock (Sync)
+            {
+                if (!IsRunning) return;
+                CancelAsyncLocked();
+            }
+        }
+
+        private static void CancelAsyncLocked()
+        {
             Worker.Reset();
             Timer.Change(Timeout.Infinite, Timeout.Infinite);
             IsRunning = false;
@@ -46,30 +63,59 @@ namespace Cirnix.Worker
 
         private static void Actions()
         {
+            if (Interlocked.CompareExchange(ref _countdownActive, 1, 0) != 0)
+                return;
+
             try
             {
-                CancelAsync();
+                int target;
+                lock (Sync)
+                {
+                    if (!IsRunning) return;
+                    // Capture target count BEFORE CancelAsync zeroes RequireCount.
+                    target = RequireCount;
+                    CancelAsyncLocked();
+                }
+
+                if (target <= 0) return;
+
                 Play(Resources.max);
                 for (int i = 10; i > 0; i--)
                 {
-                    if (RequireCount > PlayerCount)
+                    // On transient RPM read failure (!readOk), do NOT mis-abort countdown or start early.
+                    bool readOk = TryGetPlayerCount(out int count);
+                    if (readOk && target > count)
                     {
-                        SendMsg(true, "지정된 인원보다 수가 적습니다. 시작을 취소합니다.");
+                        SendMsg(true, Locale.T("Worker.AutoStart.Aborted"));
                         return;
                     }
-                    SendMsg(true, $"{i}초후 게임을 시작합니다.");
+                    SendMsg(true, Locale.T("Worker.AutoStart.Countdown", i));
                     Thread.Sleep(1000);
                 }
-                PostMessage(Warcraft3Info.MainWindowHandle, 0x100, 18, 0);
-                PostMessage(Warcraft3Info.MainWindowHandle, 0x100, 83, 0);
-                PostMessage(Warcraft3Info.MainWindowHandle, 0x101, 18, 0);
-                PostMessage(Warcraft3Info.MainWindowHandle, 0x101, 83, 0);
+
+                // Never start the game unless final player count read succeeds and meets target.
+                if (!TryGetPlayerCount(out int finalCount) || target > finalCount)
+                {
+                    SendMsg(true, Locale.T("Worker.AutoStart.Aborted"));
+                    return;
+                }
+
+                IntPtr hwnd = Warcraft3Info.MainWindowHandle;
+                if (hwnd == IntPtr.Zero) return;
+
+                PostMessage(hwnd, 0x100, 18, 0);
+                PostMessage(hwnd, 0x100, 83, 0);
+                PostMessage(hwnd, 0x101, 18, 0);
+                PostMessage(hwnd, 0x101, 83, 0);
             }
             catch
             {
-                SendMsg(true, "실행 도중 문제가 발생했습니다.");
+                SendMsg(true, Locale.T("Worker.Error.Exception"));
+            }
+            finally
+            {
+                Volatile.Write(ref _countdownActive, 0);
             }
         }
     }
 }
-

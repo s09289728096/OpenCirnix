@@ -1,18 +1,21 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 using Cirnix.Global;
+using Cirnix.Global.Localization;
 using Cirnix.KeyHook;
 using Cirnix.Memory;
 using Cirnix.Worker;
 
 using ModernFolderBrowserDialog;
 
-using static Cirnix.Forms.NativeMethods;
 using static Cirnix.Global.Globals;
 using static Cirnix.Global.Hotkey;
 using static Cirnix.Global.Locale;
@@ -20,240 +23,590 @@ using static Cirnix.Worker.MainWorker;
 
 namespace Cirnix.Forms
 {
-    internal partial class OptionForm : DraggableLabelForm
+    internal partial class OptionForm : DraggableLabelForm, ILocalizable
     {
-        internal Action<bool> ChannelChatState;
-        private enum SelectedKeypadType
+        private const int RemapSlotCount = 6;
+        private const string EndonymZhTW = "繁體中文";
+        private const string EndonymZhCN = "简体中文";
+        private const string EndonymKoKR = "한국어";
+
+        private static readonly Font ChatSlotRegularFont = new Font("Malgun Gothic", 9F, FontStyle.Regular);
+        private static readonly Font ChatSlotBoldFont = new Font("Malgun Gothic", 9F, FontStyle.Bold);
+
+        private static readonly Keys[] RemapTargetNumPads =
         {
-            Key7 = 7,
-            Key8 = 8,
-            Key4 = 4,
-            Key5 = 5,
-            Key1 = 1,
-            Key2 = 2,
-            None = 0
+            Keys.NumPad7,
+            Keys.NumPad8,
+            Keys.NumPad4,
+            Keys.NumPad5,
+            Keys.NumPad1,
+            Keys.NumPad2
+        };
+
+        private static readonly int[] RemapDigits = { 7, 8, 4, 5, 1, 2 };
+
+        private static readonly CommandDocItem[] CommandDocs =
+        {
+            new CommandDocItem("dr", 0, "ㅇㄱ", null, "0 ~ 550"),
+            new CommandDocItem("ss", 1, "ㄴㄴ", null, "0 ~ 6"),
+            new CommandDocItem("rg", 2, "ㄱㅎ", "Option.Cmd.ParamOptionalRange", "1 ~ 2147483647"),
+            new CommandDocItem("set", 3, "ㄴㄷㅅ", "Option.Cmd.ParamCategoryName", null),
+            new CommandDocItem("lc", 4, "ㅣㅊ", "Option.Cmd.ParamOptCategoryName", null),
+            new CommandDocItem("tlc", 5, "싳", "Option.Cmd.ParamOptCategoryName", null),
+            new CommandDocItem("olc", 6, "ㅐㅣㅊ", "Option.Cmd.ParamOptCategoryName", null),
+            new CommandDocItem("cmd", 7, "층", null, "1 ~ 3"),
+            new CommandDocItem("cam", 8, "시야", null, "0 ~ 6000"),
+            new CommandDocItem("camx", 10, "ㅊ믙", null, "0 ~ 360"),
+            new CommandDocItem("camy", 9, "ㅊ므ㅛ", null, "0 ~ 360"),
+            new CommandDocItem("hp", 11, "ㅗㅔ", "Common.None", null),
+            new CommandDocItem("dice", 12, "주사위", "Option.Cmd.ParamOptionalRange", "0 ~ 2147483646"),
+            new CommandDocItem("mo", 13, "ㅡㅐ", "Common.None", null),
+            new CommandDocItem("chk", 14, "체크", "Common.None", null),
+            new CommandDocItem("rework", 15, "ㄱㄷ재가", "Common.None", null),
+            new CommandDocItem("j", 16, "ㅓ", "Common.None", null),
+            new CommandDocItem("c", 17, "ㅊ", "Common.None", null),
+            new CommandDocItem("wa", 18, "ㅈㅁ", "Common.None", null),
+            new CommandDocItem("va", 19, "ㅍㅁ", "Common.None", null),
+            new CommandDocItem("max", 20, "ㅡㅁㅌ", "Common.None", null),
+            new CommandDocItem("min", 21, "ㅡㅑㅜ", "Common.None", null),
+            new CommandDocItem("as", 22, "ㅁㄴ", "Common.None", null),
+            new CommandDocItem("exit", 23, "종료", "Common.None", null)
+        };
+
+        private enum KeyBindState { Idle, Capturing, Assigned }
+        private enum SelectedAutoMouseType { None, Off, Left, Right }
+
+        private sealed class ListEntry
+        {
+            public readonly bool IsNew;
+            public readonly string Key;
+            public readonly SavePath SaveItem;
+            public string Display;
+
+            public ListEntry(bool isNew, string key, string display, SavePath saveItem = null)
+            {
+                IsNew = isNew;
+                Key = key ?? string.Empty;
+                Display = display ?? string.Empty;
+                SaveItem = saveItem;
+            }
+
+            public override string ToString() => Display;
         }
-        private enum SelectedAutoMouseType { Off, Left, Right }
-        private SelectedKeypadType TargetKey;
-        private SelectedAutoMouseType TargetMouse;
-        private bool IsRemapKeyInput = false, IsChatHotkeyInput = false, IsAutoMouseInput = false, IsUpdating = false;
+
+        private sealed class CommandDocItem
+        {
+            public readonly string Id;
+            public readonly int ResourceIndex;
+            public readonly string AliasKr;
+            public readonly string ParamKey;
+            public readonly string ParamLiteral;
+
+            public CommandDocItem(string id, int resourceIndex, string aliasKr, string paramKey, string paramLiteral)
+            {
+                Id = id;
+                ResourceIndex = resourceIndex;
+                AliasKr = aliasKr;
+                ParamKey = paramKey;
+                ParamLiteral = paramLiteral;
+            }
+
+            public string FormatParameter()
+            {
+                if (ParamKey == null)
+                    return ParamLiteral ?? string.Empty;
+                if (ParamLiteral == null)
+                    return T(ParamKey);
+                return T(ParamKey, ParamLiteral);
+            }
+
+            public override string ToString() => Id;
+        }
+
+        internal Action<bool> ChannelChatState;
+
+        private readonly KeyBindState[] _remapStates = new KeyBindState[RemapSlotCount];
+        private readonly Keys[] _remapKeys = new Keys[RemapSlotCount];
+        private readonly RadioButton[] _chatSlotButtons;
+        private readonly RadioButton[] _helpButtons;
+        private readonly MetroFramework.Controls.MetroButton[] _remapButtons;
+        private readonly Label[] _remapLabels;
+
+        private int _targetRemapSlot = -1;
+        private SelectedAutoMouseType _targetMouse = SelectedAutoMouseType.None;
+        private bool _isRemapKeyInput = false;
+        private bool _isChatHotkeyInput = false;
+        private bool _isAutoMouseInput = false;
+        private bool _isRpgAddMode = true;
+        private bool _isHeroAddMode = true;
+        private bool _isLocaleSubscribed = false;
+        private bool IsUpdating = false;
         private int CurrentChatIndex = 0;
 
         internal OptionForm()
         {
             InitializeComponent();
+
+            _chatSlotButtons = new[]
+            {
+                RB_Chat1, RB_Chat2, RB_Chat3, RB_Chat4, RB_Chat5,
+                RB_Chat6, RB_Chat7, RB_Chat8, RB_Chat9, RB_Chat0
+            };
+
+            _helpButtons = new[]
+            {
+                RB_Help1, RB_Help2, RB_Help3, RB_Help4, RB_Help5,
+                RB_Help6, RB_Help7, RB_Help8, RB_Help9, RB_Help10
+            };
+
+            _remapButtons = new[] { Key7, Key8, Key4, Key5, Key1, Key2 };
+            _remapLabels = new[] { Key7Text, Key8Text, Key4Text, Key5Text, Key1Text, Key2Text };
+
+            EnableDoubleBuffered(banlistview);
+
             IsUpdating = true;
-            Icon = Global.Properties.Resources.CirnixIcon;
-            Label_Title.MouseDown += new MouseEventHandler(Label_Title_MouseDown);
-            Label_Title.MouseMove += new MouseEventHandler(Label_Title_MouseMove);
-            Label_Title.MouseUp += new MouseEventHandler(Label_Title_MouseUp);
-            Label_Title.Text = Text = $"{Global.Theme.Title} 설정 및 도움말";
-            Toggle_CommandHide.Checked = Settings.IsCommandHide;
-            #region [    Warcraft Tab Initialize    ]
-            Num_GameDelay.Value = Settings.GameDelay;
-            Num_GameStartDelay.Value = Math.Abs(Convert.ToInt32(Settings.StartSpeed));
-            Toggle_HpCommandAuto.Checked = Settings.IsAutoHp;
-            TB_MemoryOptimizationDelay.Text = Settings.MemoryOptimizeCoolDown.ToString();
-            Toggle_MemoryOptimizationDelay.Checked = Settings.IsMemoryOptimize;
-            Toggle_OutGameAutoMemoryOptimization.Checked = Settings.IsOptimizeAfterEndGame;
-            Toggle_CheatMapCheck.Checked = Settings.IsCheatMapCheck;
-            Combo_ScreenShotExtension.Text = Settings.ConvertExtention;
-            Toggle_AutoConvert.Checked = Settings.IsConvertScreenShot;
-            Toggle_RemoveOriginal.Checked = Settings.IsOriginalRemove;
-            Toggle_War3FixClipboard.Checked = Settings.IsFixClipboard;
-            Num_CameraDistance.Value = Convert.ToInt32(Settings.CameraDistance);
-            Num_CameraX.Value = Convert.ToInt32(Settings.CameraAngleX);
-            Num_CameraY.Value = Convert.ToInt32(Settings.CameraAngleY);
-            Toggle_ChannelChatViewer.Checked = Settings.IsChannelChatDetect;
-            TB_InstallPath.Text = Settings.InstallPath;
-            #endregion
-            #region [    RPG Tab Initialize    ]
-            RPGListBox.BeginUpdate();
-            RPGListBox.Items.Clear();
-            RPGListBox.Items.Add("(새로 만들기)");
-            if(saveFilePath.Count > 0)
-                foreach (SavePath item in saveFilePath)
-                    RPGListBox.Items.Add(saveFilePath.ConvertName(item.nameEN));
-            RPGListBox.EndUpdate();
-            CB_AutoLoad.Checked = Settings.IsAutoLoad;
-            CB_NewMapSaveFileAuto.Checked = Settings.IsGrabitiSaveAutoAdd;
-            CB_SavesReplayAutoSave.Checked = CB_NoSavesReplaySave.Enabled = Settings.IsAutoReplay;
-            CB_NoSavesReplaySave.Checked = Settings.NoSavedReplaySave;
-            TabControl_CommandPreset.SelectedIndex = Settings.SelectedCommand - 1;
-            TB_CommandPreset1.Text = Settings.CommandPreset1.Replace("\n\n", "\n").Replace("\n", "\r\n");
-            TB_CommandPreset2.Text = Settings.CommandPreset2.Replace("\n\n", "\n").Replace("\n", "\r\n");
-            TB_CommandPreset3.Text = Settings.CommandPreset3.Replace("\n\n", "\n").Replace("\n", "\r\n");
-            #endregion
-            #region [    Macro Tab Initialize    ]
-            #region [    Smart Key Showing Status Initialize    ]
-            if (isSmartKey(Keys.Q))
-                Qbutton.BackgroundImage = Properties.Resources.Q1button;
-            if (isSmartKey(Keys.W))
-                Wbutton.BackgroundImage = Properties.Resources.W1button;
-            if (isSmartKey(Keys.E))
-                Ebutton.BackgroundImage = Properties.Resources.E1button;
-            if (isSmartKey(Keys.R))
-                Rbutton.BackgroundImage = Properties.Resources.R1button;
-            if (isSmartKey(Keys.T))
-                Tbutton.BackgroundImage = Properties.Resources.T1button;
-            if (isSmartKey(Keys.A))
-                Abutton.BackgroundImage = Properties.Resources.A1button;
-            if (isSmartKey(Keys.D))
-                Dbutton.BackgroundImage = Properties.Resources.D1button;
-            if (isSmartKey(Keys.F))
-                Fbutton.BackgroundImage = Properties.Resources.F1button;
-            if (isSmartKey(Keys.G))
-                Gbutton.BackgroundImage = Properties.Resources.G1button;
-            if (isSmartKey(Keys.Z))
-                Zbutton.BackgroundImage = Properties.Resources.Z1button;
-            if (isSmartKey(Keys.X))
-                Xbutton.BackgroundImage = Properties.Resources.X1button;
-            if (isSmartKey(Keys.C))
-                Cbutton.BackgroundImage = Properties.Resources.C1button;
-            if (isSmartKey(Keys.V))
-                Vbutton.BackgroundImage = Properties.Resources.V1button;
-            SmartKeyPreventionType = Settings.SmartKeyPreventionType;
-            #endregion
-            #region [    Key Remapping Showing Status Initialize    ]
-            if (Settings.KeyMap7 != 0)
+            try
             {
-                Key7Text.Text = GetHotkeyString(((Keys)Settings.KeyMap7));
-                Key7.Text = "X";
+                Icon = Global.Properties.Resources.CirnixIcon;
+                Label_Title.MouseDown += new MouseEventHandler(Label_Title_MouseDown);
+                Label_Title.MouseMove += new MouseEventHandler(Label_Title_MouseMove);
+                Label_Title.MouseUp += new MouseEventHandler(Label_Title_MouseUp);
+
+                Toggle_CommandHide.Checked = Settings.IsCommandHide;
+
+                #region [    Warcraft Tab Initialize    ]
+                Num_GameDelay.Value = ClampNumeric(Num_GameDelay, Settings.GameDelay);
+                Num_GameStartDelay.Value = ClampNumeric(Num_GameStartDelay, Math.Abs(Convert.ToInt32(Settings.StartSpeed)));
+                Toggle_HpCommandAuto.Checked = Settings.IsAutoHp;
+                TB_MemoryOptimizationDelay.Text = Settings.MemoryOptimizeCoolDown.ToString();
+                Toggle_MemoryOptimizationDelay.Checked = Settings.IsMemoryOptimize;
+                Toggle_OutGameAutoMemoryOptimization.Checked = Settings.IsOptimizeAfterEndGame;
+                Toggle_CheatMapCheck.Checked = Settings.IsCheatMapCheck;
+                Combo_ScreenShotExtension.Text = Settings.ConvertExtention;
+                Toggle_AutoConvert.Checked = Settings.IsConvertScreenShot;
+                Toggle_RemoveOriginal.Checked = Settings.IsOriginalRemove;
+                Toggle_War3FixClipboard.Checked = Settings.IsFixClipboard;
+                Num_CameraDistance.Value = ClampNumeric(Num_CameraDistance, Convert.ToInt32(Settings.CameraDistance));
+                Num_CameraX.Value = ClampNumeric(Num_CameraX, Convert.ToInt32(Settings.CameraAngleX));
+                Num_CameraY.Value = ClampNumeric(Num_CameraY, Convert.ToInt32(Settings.CameraAngleY));
+                Toggle_ChannelChatViewer.Checked = Settings.IsChannelChatDetect;
+                TB_InstallPath.Text = Settings.InstallPath;
+                IsMixFIleFormEnabled = IsMixFileInstalled;
+                GetMixFileStates();
+                #endregion
+
+                #region [    RPG Tab Initialize    ]
+                PopulateRpgListBox(preserveSelection: false);
+                CB_AutoLoad.Checked = Settings.IsAutoLoad;
+                CB_NewMapSaveFileAuto.Checked = Settings.IsGrabitiSaveAutoAdd;
+                CB_SavesReplayAutoSave.Checked = CB_NoSavesReplaySave.Enabled = Settings.IsAutoReplay;
+                CB_NoSavesReplaySave.Checked = Settings.NoSavedReplaySave;
+                int presetIndex = Settings.SelectedCommand - 1;
+                if (presetIndex < 0 || presetIndex >= TabControl_CommandPreset.TabCount)
+                    presetIndex = 0;
+                TabControl_CommandPreset.SelectedIndex = presetIndex;
+                TB_CommandPreset1.Text = (Settings.CommandPreset1 ?? string.Empty).Replace("\n\n", "\n").Replace("\n", "\r\n");
+                TB_CommandPreset2.Text = (Settings.CommandPreset2 ?? string.Empty).Replace("\n\n", "\n").Replace("\n", "\r\n");
+                TB_CommandPreset3.Text = (Settings.CommandPreset3 ?? string.Empty).Replace("\n\n", "\n").Replace("\n", "\r\n");
+                #endregion
+
+                #region [    Macro Tab Initialize    ]
+                if (isSmartKey(Keys.Q)) Qbutton.BackgroundImage = Properties.Resources.Q1button;
+                if (isSmartKey(Keys.W)) Wbutton.BackgroundImage = Properties.Resources.W1button;
+                if (isSmartKey(Keys.E)) Ebutton.BackgroundImage = Properties.Resources.E1button;
+                if (isSmartKey(Keys.R)) Rbutton.BackgroundImage = Properties.Resources.R1button;
+                if (isSmartKey(Keys.T)) Tbutton.BackgroundImage = Properties.Resources.T1button;
+                if (isSmartKey(Keys.A)) Abutton.BackgroundImage = Properties.Resources.A1button;
+                if (isSmartKey(Keys.D)) Dbutton.BackgroundImage = Properties.Resources.D1button;
+                if (isSmartKey(Keys.F)) Fbutton.BackgroundImage = Properties.Resources.F1button;
+                if (isSmartKey(Keys.G)) Gbutton.BackgroundImage = Properties.Resources.G1button;
+                if (isSmartKey(Keys.Z)) Zbutton.BackgroundImage = Properties.Resources.Z1button;
+                if (isSmartKey(Keys.X)) Xbutton.BackgroundImage = Properties.Resources.X1button;
+                if (isSmartKey(Keys.C)) Cbutton.BackgroundImage = Properties.Resources.C1button;
+                if (isSmartKey(Keys.V)) Vbutton.BackgroundImage = Properties.Resources.V1button;
+
+                CB_BlockEsc.Checked = Settings.IsBlockEsc;
+                CB_BlockSpace.Checked = Settings.IsBlockSpace;
+
+                for (int i = 0; i < RemapSlotCount; i++)
+                {
+                    Keys mapped = GetSettingsKeyMap(i);
+                    _remapKeys[i] = mapped;
+                    _remapStates[i] = mapped != Keys.None ? KeyBindState.Assigned : KeyBindState.Idle;
+                }
+                Toggle_KeyRemapping.Checked = Settings.IsKeyRemapped;
+
+                TB_ChatMacro.Text = chatHotkeyList[CurrentChatIndex].ChatMessage;
+                Toggle_ChatMacro.Checked = chatHotkeyList[CurrentChatIndex].IsRegisted;
+                for (int i = 0; i < _chatSlotButtons.Length; i++)
+                {
+                    if (chatHotkeyList.IsKeyRegisted(i))
+                        SetChatSlotFont(i, 0, true);
+                    if (chatHotkeyList[i].IsRegisted)
+                        SetChatSlotFont(i, 1, true);
+                }
+
+                Toggle_AutoMouse.Checked = AutoMouse.Enabled;
+                int autoMouseInterval = AutoMouse.Interval;
+                if (autoMouseInterval < TrB_AutoMouseDelay.Minimum) autoMouseInterval = TrB_AutoMouseDelay.Minimum;
+                if (autoMouseInterval > TrB_AutoMouseDelay.Maximum) autoMouseInterval = TrB_AutoMouseDelay.Maximum;
+                TrB_AutoMouseDelay.Value = autoMouseInterval;
+                Label_AutoMouseDelay.Text = $"{autoMouseInterval} ms";
+                #endregion
+
+                #region [    Command Tab Initialize    ]
+                CommandListBox.BeginUpdate();
+                try
+                {
+                    CommandListBox.Items.Clear();
+                    CommandListBox.Items.AddRange(CommandDocs);
+                }
+                finally
+                {
+                    CommandListBox.EndUpdate();
+                }
+
+                Toggle_AutoFrequency.Checked = Settings.IsAutoFrequency;
+                Number_ChatFrequency.Enabled = BTN_DetectFrequency.Enabled = !Settings.IsAutoFrequency;
+                Number_ChatFrequency.Value = ClampNumeric(Number_ChatFrequency, Settings.ChatFrequency + 1);
+                #endregion
+
+                Banlistload();
+                ApplyLocale();
             }
-            if (Settings.KeyMap8 != 0)
+            finally
             {
-                Key8Text.Text = GetHotkeyString(((Keys)Settings.KeyMap8));
-                Key8.Text = "X";
+                IsUpdating = false;
             }
-            if (Settings.KeyMap4 != 0)
-            {
-                Key4Text.Text = GetHotkeyString(((Keys)Settings.KeyMap4));
-                Key4.Text = "X";
-            }
-            if (Settings.KeyMap5 != 0)
-            {
-                Key5Text.Text = GetHotkeyString(((Keys)Settings.KeyMap5));
-                Key5.Text = "X";
-            }
-            if (Settings.KeyMap1 != 0)
-            {
-                Key1Text.Text = GetHotkeyString(((Keys)Settings.KeyMap1));
-                Key1.Text = "X";
-            }
-            if (Settings.KeyMap2 != 0)
-            {
-                Key2Text.Text = GetHotkeyString(((Keys)Settings.KeyMap2));
-                Key2.Text = "X";
-            }
-            Toggle_KeyRemapping.Checked = Settings.IsKeyRemapped;
-            #endregion
-            #region [    Text Macro Showing Status Initialize   ]
-            TB_ChatMacro.Text = chatHotkeyList[CurrentChatIndex].ChatMessage;
-            Label_ChatHotkey.Text = GetHotkeyString(chatHotkeyList[CurrentChatIndex].Hotkey);
-            BTN_SetChatHotkey.Text = chatHotkeyList.IsKeyRegisted(CurrentChatIndex) ? "단축키 해제" : "단축키 지정";
-            Toggle_ChatMacro.Checked = chatHotkeyList[CurrentChatIndex].IsRegisted;
-            for (; CurrentChatIndex < 10; CurrentChatIndex++)
-            {
-                if (chatHotkeyList.IsKeyRegisted(CurrentChatIndex))
-                    RB_Chat_SetCurrentFont(0, true);
-                if (chatHotkeyList[CurrentChatIndex].IsRegisted)
-                    RB_Chat_SetCurrentFont(1, true);
-            }
-            CurrentChatIndex = 0;
-            #endregion
-            #region [    Auto Mouse Showing Status Initialize    ]
-            Toggle_AutoMouse.Checked = AutoMouse.Enabled;
-            BTN_AutoLeftMouseOn.Text = AutoMouse.LeftStartKey == 0 ? "좌클" : "해제";
-            BTN_AutoRightMouseOn.Text = AutoMouse.RightStartKey == 0 ? "우클" : "해제";
-            BTN_AutoMouseOff.Text = AutoMouse.EndKey == 0 ? "종료" : "해제";
-            Label_AutoLeftMouseOn.Text = GetHotkeyString(AutoMouse.LeftStartKey);
-            Label_AutoRightMouseOn.Text = GetHotkeyString(AutoMouse.RightStartKey);
-            Label_AutoMouseOff.Text = GetHotkeyString(AutoMouse.EndKey);
-            Label_AutoMouseDelay.Text = $"{AutoMouse.Interval} ms";
-            TrB_AutoMouseDelay.Value = AutoMouse.Interval;
-            #endregion
-            #endregion
-            Toggle_AutoFrequency.Checked = Settings.IsAutoFrequency;
-            Number_ChatFrequency.Enabled = BTN_DetectFrequency.Enabled = !Settings.IsAutoFrequency;
-            Number_ChatFrequency.Value = Settings.ChatFrequency + 1;
-            Banlistload();
-            IsUpdating = false;
+
+            Locale.LanguageChanged += OnLanguageChanged;
+            _isLocaleSubscribed = true;
+            FormClosed += OptionForm_FormClosed;
         }
+
+        private void OptionForm_FormClosed(object sender, FormClosedEventArgs e)
+        {
+            UnsubscribeLocale();
+        }
+
+        private void UnsubscribeLocale()
+        {
+            if (_isLocaleSubscribed)
+            {
+                Locale.LanguageChanged -= OnLanguageChanged;
+                _isLocaleSubscribed = false;
+            }
+        }
+
+        private void OnLanguageChanged()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                if (InvokeRequired)
+                    BeginInvoke(new Action(ApplyLocaleSafe));
+                else
+                    ApplyLocaleSafe();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private void ApplyLocaleSafe()
+        {
+            if (IsDisposed) return;
+            ApplyLocale();
+        }
+
+        public void ApplyLocale()
+        {
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
+            {
+                Label_Title.Text = Text = T("Option.Title", Global.Theme.Title);
+                CommandHideText.Text = T("Option.CommandHide");
+
+                // Tab headers
+                War3SettingTab.Text = T("Option.Tab.Warcraft");
+                RPGTab.Text = T("Option.Tab.Save");
+                MacroTab.Text = T("Option.Tab.Macro");
+                BanList.Text = T("Option.Tab.BanList");
+                metroTabPage1.Text = T("Option.Tab.Command");
+                metroTabPage2.Text = T("Option.Tab.Help");
+                LanguageTab.Text = T("Option.Tab.Language");
+
+                // Warcraft tab
+                GB_MixFile.Text = T("Option.War3.GBMix");
+                label1.Text = T("Option.War3.MixNotice");
+                GB_Manabar.Text = T("Option.War3.GBManabar");
+                RB_EnableManabar.Text = T("Common.On");
+                RB_DisableManabar.Text = T("Common.Off");
+                GB_SpeenNumberize.Text = T("Option.War3.GBSpeedNumberize");
+                RB_EnableSpeedNumberize.Text = T("Common.On");
+                RB_DisableSpeedNumberize.Text = T("Common.Off");
+                BTN_InstallMix.Text = T("Option.War3.BtnInstall");
+                BTN_UninstallMix.Text = T("Option.War3.BtnUninstall");
+                Label_CheatMapCheck.Text = T("Option.War3.CheatMapCheck");
+                Label_ChannelChatViewer.Text = T("Option.War3.ChannelChatViewer");
+                Label_War3FixClipboard.Text = T("Option.War3.FixClipboard");
+                Label_HpCommandAuto.Text = T("Option.War3.HpCommandAuto");
+                GB_ScreenShot.Text = T("Option.War3.GBScreenShot");
+                Label_AutoConvert.Text = T("Option.War3.AutoConvert");
+                Label_RemoveOriginal.Text = T("Option.War3.RemoveOriginal");
+                GB_Host.Text = T("Option.War3.GBHost");
+                BTN_HostApply.Text = T("Common.Apply");
+                Label_GameDelay.Text = T("Option.War3.GameDelay");
+                Label_GameStartDelay.Text = T("Option.War3.GameStartDelay");
+                GroupBox_MemoryOptimization.Text = T("Option.War3.GBMemoryOpt");
+                Label_MemoryOptimizationDelay.Text = T("Option.War3.MemoryOptDelay");
+                Label_OutGameAutoMemoryOptimization.Text = T("Option.War3.OutGameMemoryOpt");
+                GB_Camera.Text = T("Option.War3.GBCamera");
+                BTN_CameraPresetJurrasic.Text = T("Option.War3.BtnPreset");
+                BTN_CameraReset.Text = T("Option.War3.BtnReset");
+                BTN_CameraApply.Text = T("Common.Apply");
+
+                // Save / RPG tab
+                CB_AutoLoad.Text = T("Option.Save.AutoLoad");
+                Label_CommandPreset.Text = T("Option.Save.CommandPreset");
+                TP_CommandPreset1.Text = T("Option.Save.Preset1");
+                TP_CommandPreset2.Text = T("Option.Save.Preset2");
+                TP_CommandPreset3.Text = T("Option.Save.Preset3");
+                CB_NoSavesReplaySave.Text = T("Option.Save.NoSavedReplay");
+                CB_SavesReplayAutoSave.Text = T("Option.Save.AutoReplay");
+                CB_NewMapSaveFileAuto.Text = T("Option.Save.AutoDetectNewMap");
+                BTN_Refresh.Text = T("Option.Save.BtnRefresh");
+                Label_HeroList.Text = T("Option.Save.HeroList");
+                Label_RPGList.Text = T("Option.Save.RPGList");
+                groupBox4.Text = T("Option.Save.GBHero");
+                BTN_HeroFolder.Text = T("Option.Save.OpenFolder");
+                Label_HeroName.Text = T("Option.Save.Name");
+                BTN_HeroDel.Text = T("Common.Delete");
+                BTN_HeroAddMod.Text = _isHeroAddMode ? T("Common.Add") : T("Common.Modify");
+                groupBox3.Text = T("Option.Save.GBRPG");
+                BTN_RPGSetRegex.Text = T("Option.Save.EditFormat");
+                BTN_RPGFolder.Text = T("Option.Save.OpenFolder");
+                BTN_RPGDel.Text = T("Common.Delete");
+                BTN_RPGAddMod.Text = _isRpgAddMode ? T("Common.Add") : T("Common.Modify");
+                Label_RPGPath.Text = T("Option.Save.Path");
+                Label_RPGEN.Text = T("Option.Save.EN");
+                Label_RPGKR.Text = T("Option.Save.KR");
+                RefreshListBoxEntryLabels(RPGListBox, isHeroList: false);
+                RefreshListBoxEntryLabels(HeroListBox, isHeroList: true);
+
+                // Macro tab
+                GB_AutoMouse.Text = T("Option.Macro.GBAutoMouse");
+                UpdateAutoMouseUI();
+                GB_ChatMacro.Text = T("Option.Macro.GBChatMacro");
+                Label_ChatMacro.Text = T("Option.Macro.ChatContent");
+                UpdateChatMacroLocaleUI();
+                GB_SmartKey.Text = T("Option.Macro.GBSmartKey");
+                Label_ClickPrevention.Text = T("Option.Macro.BlockKeysLabel");
+                CB_BlockEsc.Text = T("Option.Macro.BlockEsc");
+                CB_BlockSpace.Text = T("Option.Macro.BlockSpace");
+                GB_KeyReMap.Text = T("Option.Macro.GBKeyRemap");
+                for (int i = 0; i < RemapSlotCount; i++)
+                    UpdateRemapSlotUI(i);
+
+                // BanList tab
+                button2.Text = T("Common.Delete");
+                button1.Text = T("Common.Add");
+                label4.Text = T("Option.BanList.Reason");
+                ReasonColumn.Text = T("Option.BanList.Reason");
+
+                // Command tab
+                BTN_HotKeyDebug.Text = T("Option.Cmd.BtnDebug");
+                GB_ChatFrequency.Text = T("Option.Cmd.GBChatFreq");
+                BTN_DetectFrequency.Text = T("Option.Cmd.BtnDetectFreq");
+                Label_ChatFrequency.Text = T("Option.Cmd.ChannelNo");
+                Label_AutoFrequency.Text = T("Option.Cmd.Auto");
+                Label_ParameterInfo.Text = T("Option.Cmd.LabelParam");
+                Label_CommandInfo.Text = T("Option.Cmd.LabelInput");
+                Label_CommandListBox.Text = T("Option.Cmd.LabelList");
+                RenderSelectedCommandDoc();
+
+                // Help tab
+                for (int i = 0; i < _helpButtons.Length; i++)
+                    _helpButtons[i].Text = T($"Option.Help.{i + 1}.Tab");
+                RenderActiveHelpText();
+
+                // Language tab (always keep native endonyms)
+                GB_Language.Text = T("Option.Lang.GroupTitle");
+                Label_LanguageDesc.Text = T("Option.Lang.Description");
+                RB_Lang_zhTW.Text = EndonymZhTW;
+                RB_Lang_zhCN.Text = EndonymZhCN;
+                RB_Lang_koKR.Text = EndonymKoKR;
+                string currentCode = Locale.CurrentCode;
+                RB_Lang_zhTW.Checked = string.Equals(currentCode, "zh-TW", StringComparison.Ordinal);
+                RB_Lang_zhCN.Checked = string.Equals(currentCode, "zh-CN", StringComparison.Ordinal);
+                RB_Lang_koKR.Checked = string.Equals(currentCode, "ko-KR", StringComparison.Ordinal);
+                BTN_LangAuto.Text = T("Option.Lang.Auto");
+                Label_CurrentLangInfo.Text = T(
+                    "Option.Lang.CurrentInfo",
+                    $"{GetNativeLocaleName(currentCode)} ({currentCode}) / OS: {CultureInfo.CurrentUICulture.Name}");
+                Label_MixLangNotice.Text = T("Option.Lang.MixNotice");
+
+                MainTabControl.Invalidate();
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
+        }
+
+        private static string GetNativeLocaleName(string code)
+        {
+            if (string.Equals(code, "zh-CN", StringComparison.OrdinalIgnoreCase)) return EndonymZhCN;
+            if (string.Equals(code, "ko-KR", StringComparison.OrdinalIgnoreCase)) return EndonymKoKR;
+            return EndonymZhTW;
+        }
+
+        private static void EnableDoubleBuffered(Control control)
+        {
+            try
+            {
+                PropertyInfo prop = typeof(Control).GetProperty(
+                    "DoubleBuffered",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                prop?.SetValue(control, true, null);
+            }
+            catch
+            {
+                // Best effort UI flicker reduction.
+            }
+        }
+
+        private static decimal ClampNumeric(NumericUpDown control, decimal value)
+        {
+            if (value < control.Minimum) return control.Minimum;
+            if (value > control.Maximum) return control.Maximum;
+            return value;
+        }
+
+        private static bool IsModifierKey(Keys key)
+        {
+            switch (key)
+            {
+                case Keys.ControlKey:
+                case Keys.LControlKey:
+                case Keys.RControlKey:
+                case Keys.ShiftKey:
+                case Keys.LShiftKey:
+                case Keys.RShiftKey:
+                case Keys.Menu:
+                case Keys.LMenu:
+                case Keys.RMenu:
+                case Keys.Control:
+                case Keys.Shift:
+                case Keys.Alt:
+                case Keys.LWin:
+                case Keys.RWin:
+                case Keys.None:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private void OptionForm_Activated(object sender, EventArgs e)
         {
+            bool prevUpdating = IsUpdating;
             IsUpdating = true;
-            #region [    RPG Tab Update    ]
-            HeroListBox_Update();
-            #endregion
-            #region [    Warcraft Tab Update    ]
-            Num_GameDelay.Value = Settings.GameDelay;
-            Num_GameStartDelay.Value = Settings.StartSpeed >= 1 ? (int)Settings.StartSpeed : 0;
-            Num_CameraDistance.Value = Settings.CameraDistance > 6000 ? 6000 : (int)Settings.CameraDistance;
-            Num_CameraY.Value = ((int)Settings.CameraAngleY) % 360;
-            Num_CameraX.Value = ((int)Settings.CameraAngleX) % 360;
-            IsMixFIleFormEnabled = IsMixFileInstalled;
-            GetMixFileStates();
-            #endregion
-            Toggle_KeyRemapping.Checked = Settings.IsKeyRemapped;
-            IsUpdating = false;
+            try
+            {
+                #region [    RPG Tab Update    ]
+                HeroListBox_Update(preserveSelection: true);
+                #endregion
+                #region [    Warcraft Tab Update    ]
+                Num_GameDelay.Value = ClampNumeric(Num_GameDelay, Settings.GameDelay);
+                Num_GameStartDelay.Value = ClampNumeric(Num_GameStartDelay, Settings.StartSpeed >= 1 ? (int)Settings.StartSpeed : 0);
+                Num_CameraDistance.Value = ClampNumeric(Num_CameraDistance, (int)Settings.CameraDistance);
+                Num_CameraY.Value = ClampNumeric(Num_CameraY, ((int)Settings.CameraAngleY) % 360);
+                Num_CameraX.Value = ClampNumeric(Num_CameraX, ((int)Settings.CameraAngleX) % 360);
+                IsMixFIleFormEnabled = IsMixFileInstalled;
+                GetMixFileStates();
+                #endregion
+                Number_ChatFrequency.Value = ClampNumeric(Number_ChatFrequency, Settings.ChatFrequency + 1);
+                Toggle_KeyRemapping.Checked = Settings.IsKeyRemapped;
+                CB_BlockEsc.Checked = Settings.IsBlockEsc;
+                CB_BlockSpace.Checked = Settings.IsBlockSpace;
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+
         #region [    Warcraft Tab Setting    ]
         private void DelayApplyBTN_Click(object sender, EventArgs e)
         {
             Settings.GameDelay = ControlDelay.GameDelay = Convert.ToInt32(Num_GameDelay.Value);
-            Settings.StartSpeed = GameDll.StartDelay = Convert.ToInt32(Num_GameStartDelay.Value) <= 0.01 ? 0.01f : Convert.ToInt32(Num_GameStartDelay.Value);
+            int startDelay = Convert.ToInt32(Num_GameStartDelay.Value);
+            Settings.StartSpeed = GameDll.StartDelay = startDelay <= 0 ? 0.01f : startDelay;
         }
+
         private void HpCommandAutoToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsAutoHp = Toggle_HpCommandAuto.Checked;
         }
+
         private void MemoryOptimizationEdit_Leave(object sender, EventArgs e)
         {
-            try
+            if (int.TryParse(TB_MemoryOptimizationDelay.Text, out int minutes) && minutes > 0)
             {
-                Settings.MemoryOptimizeCoolDown = int.Parse(TB_MemoryOptimizationDelay.Text);
+                Settings.MemoryOptimizeCoolDown = minutes;
             }
-            catch
+            else
             {
                 TB_MemoryOptimizationDelay.Text = Settings.MemoryOptimizeCoolDown.ToString();
             }
         }
+
         private void MemoryOptimizationToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsMemoryOptimize = Toggle_MemoryOptimizationDelay.Checked;
         }
+
         private void OutGameAutoMemoryOptimizationToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsOptimizeAfterEndGame = Toggle_OutGameAutoMemoryOptimization.Checked;
         }
+
         private void Toggle_CheatMapCheck_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsCheatMapCheck = Toggle_CheatMapCheck.Checked;
         }
+
         private void BTN_CameraPresetJurrasic_Click(object sender, EventArgs e)
         {
-            Num_CameraDistance.Value = 3318;
+            Num_CameraDistance.Value = ClampNumeric(Num_CameraDistance, 3318);
             GameDll.CameraDistance = Settings.CameraDistance = 3318.4f;
-            Num_CameraY.Value = 283;
+            Num_CameraY.Value = ClampNumeric(Num_CameraY, 283);
             GameDll.CameraAngleY = Settings.CameraAngleY = 283.4f;
-            Num_CameraX.Value = 101;
+            Num_CameraX.Value = ClampNumeric(Num_CameraX, 101);
             GameDll.CameraAngleX = Settings.CameraAngleX = 100.7f;
             GameDll.CameraInit();
         }
+
         private void CameraResetBTN_Click(object sender, EventArgs e)
         {
-            Num_CameraDistance.Value = 1650;
+            Num_CameraDistance.Value = ClampNumeric(Num_CameraDistance, 1650);
             GameDll.CameraDistance = Settings.CameraDistance = 1650.0f;
-            Num_CameraY.Value = 304;
+            Num_CameraY.Value = ClampNumeric(Num_CameraY, 304);
             GameDll.CameraAngleY = Settings.CameraAngleY = 304.0f;
-            Num_CameraX.Value = 90;
+            Num_CameraX.Value = ClampNumeric(Num_CameraX, 90);
             GameDll.CameraAngleX = Settings.CameraAngleX = 90.0f;
             GameDll.CameraInit();
         }
+
         private void CameraApplyBTN_Click(object sender, EventArgs e)
         {
             GameDll.CameraDistance = Settings.CameraDistance = Convert.ToInt32(Num_CameraDistance.Value);
@@ -261,21 +614,25 @@ namespace Cirnix.Forms
             GameDll.CameraAngleX = Settings.CameraAngleX = Convert.ToInt32(Num_CameraX.Value);
             GameDll.CameraInit();
         }
+
         private void ScreenShotFileNameExtensionList_TextChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.ConvertExtention = Combo_ScreenShotExtension.Text;
         }
+
         private void TgaAutoConvertToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             ScreenShotWatcher.EnableRaisingEvents = Settings.IsConvertScreenShot = Toggle_AutoConvert.Checked;
         }
+
         private void TgaOriginallyDeleteToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsOriginalRemove = Toggle_RemoveOriginal.Checked;
         }
+
         private void War3AutoKillToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
@@ -285,55 +642,33 @@ namespace Cirnix.Forms
             else
                 ClipboardConverter.FixEnd();
         }
+
         private void CommandHideToggle_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsCommandHide = Toggle_CommandHide.Checked;
         }
+
         private void Toggle_ChannelChatViewer_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
-            ChannelChatState(Settings.IsChannelChatDetect = Toggle_ChannelChatViewer.Checked);
+            ChannelChatState?.Invoke(Settings.IsChannelChatDetect = Toggle_ChannelChatViewer.Checked);
         }
+
         #region [    Mix File Setting    ]
         private void GetMixFileStates()
         {
-            Manabar = GetPrivateProfileInt("Cirnix", "Mana Bar", 0, Settings.InstallPath + @"\Cirnix.ini") == 1;
-            SpeedNumberize = GetPrivateProfileInt("Cirnix", "Show AS & MS in Number", 0, Settings.InstallPath + @"\Cirnix.ini") == 1;
+            Manabar = MixtapeDeployer.ReadIniBool(Settings.InstallPath, MixtapeDeployer.KeyManaBar);
+            SpeedNumberize = MixtapeDeployer.ReadIniBool(Settings.InstallPath, MixtapeDeployer.KeyShowAsMs);
         }
+
         private bool IsMixFileInstalled {
             get {
-                if (string.IsNullOrEmpty(Settings.InstallPath)) return false;
-                return File.Exists($"{Settings.InstallPath}\\Cirnix.mix");
-            }
-            set {
-                if (string.IsNullOrEmpty(Settings.InstallPath))
-                {
-                    MetroDialog.OK("경로 오류", "경로가 비어있습니다.\n경로를 입력하세요.");
-                    return;
-                }
-                string path = $"{Settings.InstallPath}\\Cirnix";
-                if (value)
-                {
-                    if (!File.Exists(path + ".mix"))
-                    {
-                        File.WriteAllBytes(path + ".mix", Global.Properties.Resources.Cirnix);
-                        WritePrivateProfileString("Cirnix", "Mana Bar", "0", path + ".ini");
-                        WritePrivateProfileString("Cirnix", "Show AS & MS in Number", "0", path + ".ini");
-                    }
-                    return;
-                }
-                try
-                {
-                    File.Delete(path + ".mix");
-                    File.Delete(path + ".ini");
-                }
-                catch
-                {
-                    MetroDialog.OK("파일 접근 오류", "워크래프트 실행 중에는 파일을 제거할 수 없습니다.\n먼저 워크래프트를 종료하세요.");
-                }
+                string mixPath = MixtapeDeployer.GetMixPath(Settings.InstallPath);
+                return !string.IsNullOrEmpty(mixPath) && File.Exists(mixPath);
             }
         }
+
         private bool IsMixFIleFormEnabled {
             get => BTN_UninstallMix.Enabled;
             set {
@@ -343,6 +678,7 @@ namespace Cirnix.Forms
                 BTN_InstallMix.Enabled = !value;
             }
         }
+
         private bool SpeedNumberize {
             get => RB_EnableSpeedNumberize.Checked;
             set {
@@ -350,6 +686,7 @@ namespace Cirnix.Forms
                 RB_DisableSpeedNumberize.Checked = !value;
             }
         }
+
         private bool Manabar {
             get => RB_EnableManabar.Checked;
             set {
@@ -357,1439 +694,1302 @@ namespace Cirnix.Forms
                 RB_DisableManabar.Checked = !value;
             }
         }
+
         private void BTN_InstallMix_Click(object sender, EventArgs e)
         {
-            IsMixFileInstalled = true;
-            IsMixFIleFormEnabled = IsMixFileInstalled;
+            MixDeployStatus status = MixtapeDeployer.EnsureMixInstalled(Settings.InstallPath, defaultShowAsMs: false);
+            switch (status)
+            {
+                case MixDeployStatus.NoInstallPath:
+                    MetroDialog.OK(T("Mix.InstallPathErrorTitle"), T("Mix.InstallPathErrorMsg"));
+                    break;
+                case MixDeployStatus.Upgraded:
+                    MetroDialog.OK(T("Mix.UpgradedTitle"), T("Mix.UpgradedMsg"));
+                    break;
+                case MixDeployStatus.CustomSkipped:
+                    MetroDialog.OK(T("Mix.CustomSkippedTitle"), T("Mix.CustomSkippedMsg"));
+                    break;
+                case MixDeployStatus.Failed:
+                    MetroDialog.OK(T("Common.Error"), T("Mix.DeleteErrorMsg"));
+                    break;
+            }
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
+            {
+                IsMixFIleFormEnabled = IsMixFileInstalled;
+                GetMixFileStates();
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+
         private void BTN_UninstallMix_Click(object sender, EventArgs e)
         {
-            IsMixFileInstalled = false;
-            IsMixFIleFormEnabled = IsMixFileInstalled;
-            GetMixFileStates();
+            string mixPath = MixtapeDeployer.GetMixPath(Settings.InstallPath);
+            string iniPath = MixtapeDeployer.GetIniPath(Settings.InstallPath);
+            if (string.IsNullOrEmpty(mixPath))
+            {
+                MetroDialog.OK(T("Mix.InstallPathErrorTitle"), T("Mix.InstallPathErrorMsg"));
+                return;
+            }
+            try
+            {
+                if (File.Exists(mixPath)) File.Delete(mixPath);
+                if (!string.IsNullOrEmpty(iniPath) && File.Exists(iniPath)) File.Delete(iniPath);
+            }
+            catch
+            {
+                MetroDialog.OK(T("Mix.DeleteErrorTitle"), T("Mix.DeleteErrorMsg"));
+            }
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
+            {
+                IsMixFIleFormEnabled = IsMixFileInstalled;
+                GetMixFileStates();
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+
         private void BTN_InstallPath_Click(object sender, EventArgs e)
         {
             using (OpenFileDialog FDialog = new OpenFileDialog())
             {
-                FDialog.Title = "워크래프트 실행 파일을 선택하세요.";
-                FDialog.Filter = "워크래프트 EXE파일|Warcraft III.exe";
+                FDialog.Title = T("Option.War3.SelectExeTitle");
+                FDialog.Filter = T("Option.War3.SelectExeFilter");
                 if (FDialog.ShowDialog() != DialogResult.OK) return;
                 Settings.InstallPath = TB_InstallPath.Text = Path.GetDirectoryName(FDialog.FileName);
             }
-            IsMixFIleFormEnabled = IsMixFileInstalled;
+            MixtapeDeployer.SyncLanguage(Settings.InstallPath, Locale.CurrentCode);
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
+            {
+                IsMixFIleFormEnabled = IsMixFileInstalled;
+                GetMixFileStates();
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+
         private void RB_EnableSpeedNumberize_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
-            WritePrivateProfileString("Cirnix", "Show AS & MS in Number", RB_EnableSpeedNumberize.Checked ? "1" : "0", Settings.InstallPath + @"\Cirnix.ini");
+            MixtapeDeployer.WriteIniBool(Settings.InstallPath, MixtapeDeployer.KeyShowAsMs, RB_EnableSpeedNumberize.Checked);
         }
+
         private void RB_EnableManabar_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
-            WritePrivateProfileString("Cirnix", "Mana Bar", RB_EnableManabar.Checked ? "1" : "0", Settings.InstallPath + @"\Cirnix.ini");
+            MixtapeDeployer.WriteIniBool(Settings.InstallPath, MixtapeDeployer.KeyManaBar, RB_EnableManabar.Checked);
         }
         #endregion
         #endregion
+
         #region [    RPG Tab Setting    ]
-        #region [    SaveList Setting    ]
+        private void PopulateRpgListBox(bool preserveSelection)
+        {
+            SavePath selectedSaveItem = preserveSelection && RPGListBox.SelectedItem is ListEntry prev && !prev.IsNew
+                ? prev.SaveItem
+                : null;
+            bool wasNewSelected = preserveSelection && RPGListBox.SelectedIndex == 0;
+
+            RPGListBox.BeginUpdate();
+            try
+            {
+                RPGListBox.Items.Clear();
+                RPGListBox.Items.Add(new ListEntry(true, string.Empty, T("Common.NewEntry")));
+
+                if (saveFilePath.Count > 0)
+                {
+                    List<ListEntry> entries = new List<ListEntry>(saveFilePath.Count);
+                    foreach (SavePath item in saveFilePath)
+                    {
+                        string display = string.IsNullOrEmpty(item.nameKR) ? item.nameEN : item.nameKR;
+                        string key = string.IsNullOrEmpty(item.nameEN) ? item.nameKR : item.nameEN;
+                        entries.Add(new ListEntry(false, key, display, item));
+                    }
+                    entries.Sort((a, b) => string.Compare(a.Display, b.Display, StringComparison.OrdinalIgnoreCase));
+                    for (int i = 0; i < entries.Count; i++)
+                        RPGListBox.Items.Add(entries[i]);
+                }
+
+                if (wasNewSelected)
+                {
+                    RPGListBox.SelectedIndex = 0;
+                }
+                else if (selectedSaveItem != null)
+                {
+                    int matchIndex = -1;
+                    for (int i = 1; i < RPGListBox.Items.Count; i++)
+                    {
+                        if (RPGListBox.Items[i] is ListEntry entry && ReferenceEquals(entry.SaveItem, selectedSaveItem))
+                        {
+                            matchIndex = i;
+                            break;
+                        }
+                    }
+                    RPGListBox.SelectedIndex = matchIndex;
+                }
+            }
+            finally
+            {
+                RPGListBox.EndUpdate();
+            }
+        }
+
+        private void RefreshListBoxEntryLabels(ListBox listBox, bool isHeroList)
+        {
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            int selectedIdx = listBox.SelectedIndex;
+            listBox.BeginUpdate();
+            try
+            {
+                bool hasBothDefaults = false;
+                if (isHeroList)
+                {
+                    bool hasKr = false;
+                    bool hasZh = false;
+                    for (int i = 0; i < listBox.Items.Count; i++)
+                    {
+                        if (listBox.Items[i] is ListEntry e && !e.IsNew)
+                        {
+                            if (string.Equals(e.Key, SaveCategoryResolver.DefaultKoreanCategory, StringComparison.Ordinal))
+                                hasKr = true;
+                            else if (string.Equals(e.Key, SaveCategoryResolver.DefaultChineseCategory, StringComparison.Ordinal))
+                                hasZh = true;
+                        }
+                    }
+                    hasBothDefaults = hasKr && hasZh;
+                }
+
+                for (int i = 0; i < listBox.Items.Count; i++)
+                {
+                    ListEntry entry = listBox.Items[i] as ListEntry;
+                    if (entry == null) continue;
+
+                    string nextDisplay;
+                    if (entry.IsNew)
+                    {
+                        nextDisplay = T("Common.NewEntry");
+                    }
+                    else if (isHeroList)
+                    {
+                        nextDisplay = FormatHeroDisplayName(entry.Key, hasBothDefaults);
+                    }
+                    else
+                    {
+                        nextDisplay = entry.Display;
+                    }
+
+                    if (!string.Equals(entry.Display, nextDisplay, StringComparison.Ordinal))
+                    {
+                        entry.Display = nextDisplay;
+                        listBox.Items[i] = entry;
+                    }
+                }
+
+                if (selectedIdx >= 0 && selectedIdx < listBox.Items.Count)
+                    listBox.SelectedIndex = selectedIdx;
+            }
+            finally
+            {
+                listBox.EndUpdate();
+                IsUpdating = prevUpdating;
+            }
+        }
+
+        private static string FormatHeroDisplayName(string physicalName, bool hasBothDefaults)
+        {
+            string display = SaveCategoryResolver.GetDisplayName(physicalName);
+            if (hasBothDefaults && SaveCategoryResolver.IsDefaultCategoryName(physicalName))
+                return $"{display} ({physicalName})";
+            return display;
+        }
+
+        private SavePath GetSelectedSaveItem()
+        {
+            ListEntry entry = RPGListBox.SelectedItem as ListEntry;
+            return (entry != null && !entry.IsNew) ? entry.SaveItem : null;
+        }
+
+        private string GetSelectedRpgFullPath()
+        {
+            SavePath item = GetSelectedSaveItem();
+            if (item == null) return null;
+            return $"{DocumentPath}\\CustomMapData{item.path}";
+        }
+
         private void RPGListBox_SelectedIndexChanged(object sender, EventArgs e)
         {
-            TB_RPGKR.Text = TB_RPGEN.Text = TB_RPGPath.Text = string.Empty;
-            BTN_RPGDel.Enabled = BTN_RPGFolder.Enabled = false;
-            HeroListBox_Update();
-            if (RPGListBox.SelectedIndex == -1)
+            if (IsUpdating) return;
+
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
             {
-                TB_RPGKR.Enabled = TB_RPGEN.Enabled = TB_RPGPath.Enabled = BTN_RPGPath.Enabled = BTN_RPGAddMod.Enabled = false;
-                BTN_RPGAddMod.Text = "추가";
-                return;
+                TB_RPGKR.Text = TB_RPGEN.Text = TB_RPGPath.Text = string.Empty;
+                BTN_RPGDel.Enabled = BTN_RPGFolder.Enabled = false;
+                HeroListBox_Update(preserveSelection: false);
+
+                ListEntry entry = RPGListBox.SelectedItem as ListEntry;
+                if (entry == null)
+                {
+                    TB_RPGKR.Enabled = TB_RPGEN.Enabled = TB_RPGPath.Enabled = BTN_RPGPath.Enabled = BTN_RPGAddMod.Enabled = false;
+                    _isRpgAddMode = true;
+                    BTN_RPGAddMod.Text = T("Common.Add");
+                    return;
+                }
+
+                TB_RPGKR.Enabled = TB_RPGEN.Enabled = TB_RPGPath.Enabled = BTN_RPGPath.Enabled = BTN_RPGAddMod.Enabled = true;
+                if (entry.IsNew || RPGListBox.SelectedIndex == 0)
+                {
+                    _isRpgAddMode = true;
+                    BTN_RPGAddMod.Text = T("Common.Add");
+                    return;
+                }
+
+                BTN_RPGDel.Enabled = BTN_RPGFolder.Enabled = true;
+                _isRpgAddMode = false;
+                BTN_RPGAddMod.Text = T("Common.Modify");
+                SavePath item = entry.SaveItem;
+                TB_RPGKR.Text = item?.nameKR ?? string.Empty;
+                TB_RPGEN.Text = item?.nameEN ?? string.Empty;
+                TB_RPGPath.Text = item != null ? $"{DocumentPath}\\CustomMapData{item.path}" : string.Empty;
             }
-            TB_RPGKR.Enabled = TB_RPGEN.Enabled = TB_RPGPath.Enabled = BTN_RPGPath.Enabled = BTN_RPGAddMod.Enabled = true;
-            string SelectedName = RPGListBox.SelectedItem.ToString();
-            if (SelectedName == "(새로 만들기)")
+            finally
             {
-                BTN_RPGAddMod.Text = "추가";
-                return;
+                IsUpdating = prevUpdating;
             }
-            BTN_RPGDel.Enabled = BTN_RPGFolder.Enabled = true;
-            BTN_RPGAddMod.Text = "변경";
-            string NameEN = saveFilePath.ConvertName(SelectedName, true);
-            if (SelectedName != NameEN) TB_RPGKR.Text = SelectedName;
-            TB_RPGEN.Text = NameEN;
-            TB_RPGPath.Text = saveFilePath.GetFullPath(SelectedName);
         }
+
         private void HeroListBox_SelectedIndexChanged(object sender, EventArgs e)
         {
-            TB_HeroName.Text = string.Empty;
-            BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
-            if (HeroListBox.SelectedIndex == -1)
+            if (IsUpdating) return;
+
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
             {
-                TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = false;
-                BTN_HeroAddMod.Text = "추가";
-                return;
+                TB_HeroName.Text = string.Empty;
+                BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
+
+                ListEntry entry = HeroListBox.SelectedItem as ListEntry;
+                if (entry == null)
+                {
+                    TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = false;
+                    _isHeroAddMode = true;
+                    BTN_HeroAddMod.Text = T("Common.Add");
+                    return;
+                }
+
+                TB_HeroName.Enabled = true;
+                if (entry.IsNew || HeroListBox.SelectedIndex == 0)
+                {
+                    _isHeroAddMode = true;
+                    BTN_HeroAddMod.Text = T("Common.Add");
+                    BTN_HeroAddMod.Enabled = false;
+                    return;
+                }
+
+                BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = true;
+                BTN_HeroAddMod.Enabled = true;
+                _isHeroAddMode = false;
+                BTN_HeroAddMod.Text = T("Common.Modify");
+                TB_HeroName.Text = entry.Key;
             }
-            TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = true;
-            string SelectedName = HeroListBox.SelectedItem.ToString();
-            if (SelectedName == "(새로 만들기)")
+            finally
             {
-                BTN_HeroAddMod.Text = "추가";
-                return;
+                IsUpdating = prevUpdating;
             }
-            BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = true;
-            BTN_HeroAddMod.Text = "변경";
-            TB_HeroName.Text = SelectedName;
         }
-        private void HeroListBox_Update()
+
+        private void HeroListBox_Update(bool preserveSelection)
         {
-            HeroListBox.Items.Clear();
-            TB_HeroName.Text = string.Empty;
-            TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
-            BTN_HeroAddMod.Text = "추가";
-            if (RPGListBox.SelectedIndex == -1) return;
-            string SelectedName = RPGListBox.SelectedItem.ToString();
-            if (SelectedName != "(새로 만들기)")
+            string prevHeroKey = preserveSelection && HeroListBox.SelectedItem is ListEntry prev && !prev.IsNew
+                ? prev.Key
+                : null;
+            bool wasNewSelected = preserveSelection && HeroListBox.SelectedIndex == 0;
+            string savedHeroText = preserveSelection ? TB_HeroName.Text : string.Empty;
+            bool prevHeroAddEnabled = preserveSelection && BTN_HeroAddMod.Enabled;
+
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            HeroListBox.BeginUpdate();
+            try
             {
-                HeroListBox.Items.Add("(새로 만들기)");
-                foreach (string item in GetDirectoryList(saveFilePath.GetFullPath(SelectedName)))
-                    HeroListBox.Items.Add(item);
+                HeroListBox.Items.Clear();
+                string rpgPath = GetSelectedRpgFullPath();
+                if (string.IsNullOrEmpty(rpgPath))
+                {
+                    TB_HeroName.Text = string.Empty;
+                    TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
+                    _isHeroAddMode = true;
+                    BTN_HeroAddMod.Text = T("Common.Add");
+                    return;
+                }
+
+                HeroListBox.Items.Add(new ListEntry(true, string.Empty, T("Common.NewEntry")));
+                string[] dirs = GetDirectoryList(rpgPath);
+                bool hasKr = false;
+                bool hasZh = false;
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    if (string.Equals(dirs[i], SaveCategoryResolver.DefaultKoreanCategory, StringComparison.Ordinal))
+                        hasKr = true;
+                    else if (string.Equals(dirs[i], SaveCategoryResolver.DefaultChineseCategory, StringComparison.Ordinal))
+                        hasZh = true;
+                }
+                bool hasBothDefaults = hasKr && hasZh;
+
+                Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
+                int matchIndex = -1;
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    string dir = dirs[i];
+                    HeroListBox.Items.Add(new ListEntry(false, dir, FormatHeroDisplayName(dir, hasBothDefaults)));
+                    if (prevHeroKey != null && string.Equals(dir, prevHeroKey, StringComparison.Ordinal))
+                        matchIndex = i + 1;
+                }
+
+                if (wasNewSelected)
+                {
+                    HeroListBox.SelectedIndex = 0;
+                    TB_HeroName.Text = savedHeroText;
+                    TB_HeroName.Enabled = true;
+                    BTN_HeroAddMod.Enabled = prevHeroAddEnabled;
+                    BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
+                    _isHeroAddMode = true;
+                    BTN_HeroAddMod.Text = T("Common.Add");
+                }
+                else if (matchIndex >= 1)
+                {
+                    HeroListBox.SelectedIndex = matchIndex;
+                    TB_HeroName.Text = savedHeroText;
+                    TB_HeroName.Enabled = true;
+                    BTN_HeroAddMod.Enabled = prevHeroAddEnabled;
+                    BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = true;
+                    _isHeroAddMode = false;
+                    BTN_HeroAddMod.Text = T("Common.Modify");
+                }
+                else
+                {
+                    TB_HeroName.Text = string.Empty;
+                    TB_HeroName.Enabled = BTN_HeroAddMod.Enabled = BTN_HeroDel.Enabled = BTN_HeroFolder.Enabled = false;
+                    _isHeroAddMode = true;
+                    BTN_HeroAddMod.Text = T("Common.Add");
+                }
+            }
+            finally
+            {
+                HeroListBox.EndUpdate();
+                IsUpdating = prevUpdating;
             }
         }
+
         #region [    RPG Setting    ]
         private void BTN_RPGPath_Click(object sender, EventArgs e)
         {
-            FolderBrowser FDialog = new FolderBrowser();
-            FDialog.UseDescriptionForTitle = true;
-            FDialog.Description = "세이브 파일이 저장되는 폴더를 선택하세요.";
-            if (FDialog.ShowDialog() != DialogResult.OK) return;
-            string DirectoryName = FDialog.SelectedPath;
-            if (DirectoryName.IndexOf("CustomMapData") == -1)
+            using (FolderBrowser FDialog = new FolderBrowser())
             {
-                MetroDialog.OK("올바르지 않은 경로", "올바른 경로가 아닌 것 같습니다.\nCustomMapData폴더가 경로에 포함되어 있어야 합니다.");
-                return;
+                FDialog.UseDescriptionForTitle = true;
+                FDialog.Description = T("Option.Save.SelectFolderDesc");
+                if (FDialog.ShowDialog() != DialogResult.OK) return;
+                string directoryName = FDialog.SelectedPath;
+                if (string.IsNullOrEmpty(directoryName) || directoryName.IndexOf("CustomMapData", StringComparison.OrdinalIgnoreCase) == -1)
+                {
+                    MetroDialog.OK(T("Option.Save.InvalidPathTitle"), T("Option.Save.MissingCustomMapData"));
+                    return;
+                }
+                TB_RPGPath.Text = directoryName;
+                TB_RPGEN.Text = Path.GetFileNameWithoutExtension(directoryName);
             }
-            TB_RPGPath.Text = DirectoryName;
-            TB_RPGEN.Text = Path.GetFileNameWithoutExtension(DirectoryName);
         }
+
         private void BTN_RPGAddMod_Click(object sender, EventArgs e)
         {
-            int pathIndex;
-            if ((pathIndex = TB_RPGPath.Text.IndexOf("CustomMapData")) == -1)
+            int pathIndex = TB_RPGPath.Text.IndexOf("CustomMapData", StringComparison.Ordinal);
+            if (pathIndex == -1)
             {
-                MetroDialog.OK("올바르지 않은 경로", "경로가 올바르지 않은 것같습니다.\n경로를 다시 확인해주세요.");
+                MetroDialog.OK(T("Option.Save.InvalidPathTitle"), T("Option.Save.CheckPathMsg"));
                 return;
             }
-            switch (BTN_RPGAddMod.Text)
+            if (_isRpgAddMode)
             {
-                case "추가":
-                    saveFilePath.AddPath(TB_RPGPath.Text, TB_RPGEN.Text, TB_RPGKR.Text);
-                    break;
-                case "변경":
-                    SavePath item = saveFilePath.GetSavePath(RPGListBox.SelectedItem.ToString());
-                    item.nameEN = TB_RPGEN.Text;
-                    item.nameKR = TB_RPGKR.Text;
-                    item.path = TB_RPGPath.Text.Substring(pathIndex + 13);
-                    break;
-                default:
-                    return;
+                saveFilePath.AddPath(TB_RPGPath.Text, TB_RPGEN.Text, TB_RPGKR.Text);
             }
-            saveFilePath.Save();
-            ListUpdate(0);
+            else
+            {
+                SavePath item = GetSelectedSaveItem();
+                if (item == null) return;
+                item.nameEN = TB_RPGEN.Text;
+                item.nameKR = TB_RPGKR.Text;
+                item.path = TB_RPGPath.Text.Substring(pathIndex + 13);
+                saveFilePath.Save();
+            }
+            ListUpdate?.Invoke(0);
             BTN_Refresh_Click(sender, e);
         }
+
         private void BTN_RPGDel_Click(object sender, EventArgs e)
         {
             if (RPGListBox.Items.Count <= 2)
             {
-                MetroDialog.OK("제거 실패", "1개 이상의 항목이 남아 있어야 합니다.");
+                MetroDialog.OK(T("Option.Save.DeleteFailTitle"), T("Option.Save.MinOneItem"));
                 return;
             }
-            string name = RPGListBox.SelectedItem.ToString();
-            if (!MetroDialog.YesNo("제거 여부 확인", $"리스트에서만 제거됩니다.\n정말 {IsKoreanBlock(name, "을", "를")} 제거하시겠습니까?")) return;
-            saveFilePath.RemovePath(name);
-            ListUpdate(0);
+            ListEntry entry = RPGListBox.SelectedItem as ListEntry;
+            if (entry == null || entry.IsNew || entry.SaveItem == null) return;
+            if (!MetroDialog.YesNo(T("Option.Save.ConfirmRemoveTitle"), T("Option.Save.ConfirmRpgRemoveMsg", entry.Display))) return;
+            saveFilePath.RemoveAt(saveFilePath.IndexOf(entry.SaveItem));
+            saveFilePath.Save();
+            ListUpdate?.Invoke(0);
             BTN_Refresh_Click(sender, e);
         }
+
         private void BTN_RPGFolder_Click(object sender, EventArgs e)
         {
-            System.Diagnostics.Process.Start(saveFilePath.GetFullPath(RPGListBox.SelectedItem.ToString()));
+            string fullPath = GetSelectedRpgFullPath();
+            if (!string.IsNullOrEmpty(fullPath) && Directory.Exists(fullPath))
+                Process.Start(fullPath);
         }
+
         private void BTN_RPGSetRegex_Click(object sender, EventArgs e)
         {
-
         }
         #endregion
+
         #region [    Hero Setting    ]
         private void TB_HeroName_TextChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
-            if (HeroListBox.SelectedIndex < 0)
+            ListEntry entry = HeroListBox.SelectedItem as ListEntry;
+            if (entry == null)
             {
                 BTN_HeroAddMod.Enabled = false;
                 return;
             }
-            BTN_HeroAddMod.Enabled = !GetDirectorySafeName(TB_HeroName.Text).Equals(HeroListBox.SelectedItem.ToString(), StringComparison.OrdinalIgnoreCase);
-        }
-        private void BTN_HeroAddMod_Click(object sender, EventArgs e)
-        {
-            TB_HeroName.Text = GetDirectorySafeName(TB_HeroName.Text);
-            string RPG = saveFilePath.GetFullPath(RPGListBox.SelectedItem.ToString());
-            if (Directory.Exists(RPG + @"\" + TB_HeroName.Text))
+            string safeName = GetDirectorySafeName(TB_HeroName.Text).Trim();
+            if (string.IsNullOrEmpty(safeName))
             {
-                MetroDialog.OK("이미 존재하는 이름", $"{IsKoreanBlock(TB_HeroName.Text, "은", "는")} 이미 존재하는 이름입니다.\n다른 이름을 사용하시기 바랍니다.");
+                BTN_HeroAddMod.Enabled = false;
                 return;
             }
-            switch (BTN_HeroAddMod.Text)
-            {
-                case "추가":
-                    Directory.CreateDirectory(saveFilePath.GetFullPath(RPGListBox.SelectedItem.ToString()) + @"\" + TB_HeroName.Text);
-                    break;
-                case "변경":
-                    string Hero = HeroListBox.SelectedItem.ToString();
-                    try
-                    {
-                        Directory.Move(RPG + @"\" + Hero, RPG + @"\" + TB_HeroName.Text);
-                    }
-                    catch
-                    {
-                        MetroDialog.OK("변경 실패", "다른 프로세서가 파일을 사용 중 이므로, 변경할 수 없습니다.");
-                        return;
-                    }
-                    break;
-                default:
-                    return;
-            }
-            ListUpdate(1);
-            HeroListBox_Update();
+            string currentKey = entry.IsNew ? string.Empty : entry.Key;
+            BTN_HeroAddMod.Enabled = !safeName.Equals(currentKey, StringComparison.OrdinalIgnoreCase);
         }
+
+        private void BTN_HeroAddMod_Click(object sender, EventArgs e)
+        {
+            string rpgPath = GetSelectedRpgFullPath();
+            if (string.IsNullOrEmpty(rpgPath)) return;
+
+            string safeName = GetDirectorySafeName(TB_HeroName.Text).Trim();
+            if (string.IsNullOrEmpty(safeName)) return;
+            TB_HeroName.Text = safeName;
+
+            string targetPath = Path.Combine(rpgPath, safeName);
+            if (_isHeroAddMode)
+            {
+                if (Directory.Exists(targetPath))
+                {
+                    MetroDialog.OK(T("Option.Save.NameExistsTitle"), T("Option.Save.NameExistsMsg", safeName));
+                    return;
+                }
+                Directory.CreateDirectory(targetPath);
+            }
+            else
+            {
+                ListEntry heroEntry = HeroListBox.SelectedItem as ListEntry;
+                if (heroEntry == null || heroEntry.IsNew) return;
+                if (!string.Equals(heroEntry.Key, safeName, StringComparison.OrdinalIgnoreCase) && Directory.Exists(targetPath))
+                {
+                    MetroDialog.OK(T("Option.Save.NameExistsTitle"), T("Option.Save.NameExistsMsg", safeName));
+                    return;
+                }
+                try
+                {
+                    Directory.Move(Path.Combine(rpgPath, heroEntry.Key), targetPath);
+                }
+                catch
+                {
+                    MetroDialog.OK(T("Option.Save.ModifyFailTitle"), T("Option.Save.ModifyInUseMsg"));
+                    return;
+                }
+            }
+            ListUpdate?.Invoke(1);
+            HeroListBox_Update(preserveSelection: false);
+        }
+
         private void BTN_HeroDel_Click(object sender, EventArgs e)
         {
             if (HeroListBox.Items.Count <= 2)
             {
-                MetroDialog.OK("삭제 실패", "1개 이상의 항목이 남아 있어야 합니다.");
+                MetroDialog.OK(T("Option.Save.DeleteFailTitle"), T("Option.Save.MinOneItem"));
                 return;
             }
-            string name = HeroListBox.SelectedItem.ToString();
-            if (!MetroDialog.YesNo("제거 여부 확인", $"분류에 포함된 모든 세이브 파일이 삭제됩니다.\n정말 {IsKoreanBlock(name, "을", "를")} 삭제하시겠습니까?")) return;
-            string path = saveFilePath.GetFullPath(RPGListBox.SelectedItem.ToString()) + @"\" + name;
-            foreach (FileInfo file in new DirectoryInfo(path).GetFiles("*.*", SearchOption.AllDirectories))
-                file.Attributes = FileAttributes.Normal;
+            string rpgPath = GetSelectedRpgFullPath();
+            ListEntry heroEntry = HeroListBox.SelectedItem as ListEntry;
+            if (string.IsNullOrEmpty(rpgPath) || heroEntry == null || heroEntry.IsNew) return;
+
+            if (!MetroDialog.YesNo(T("Option.Save.ConfirmRemoveTitle"), T("Option.Save.ConfirmHeroRemoveMsg", heroEntry.Display))) return;
+            string path = Path.Combine(rpgPath, heroEntry.Key);
             try
             {
-                Directory.Delete(path, true);
+                DirectoryInfo dirInfo = new DirectoryInfo(path);
+                if (dirInfo.Exists)
+                {
+                    foreach (FileInfo file in dirInfo.EnumerateFiles("*.*", SearchOption.AllDirectories))
+                        file.Attributes = FileAttributes.Normal;
+                    dirInfo.Delete(true);
+                }
             }
             catch
             {
-                MetroDialog.OK("삭제 실패", "다른 프로세서가 파일을 사용 중 이므로, 삭제할 수 없습니다.");
+                MetroDialog.OK(T("Option.Save.DeleteFailTitle"), T("Option.Save.DeleteInUseMsg"));
                 return;
             }
-            ListUpdate(1);
-            HeroListBox_Update();
+            ListUpdate?.Invoke(1);
+            HeroListBox_Update(preserveSelection: false);
         }
+
         private void BTN_HeroFolder_Click(object sender, EventArgs e)
         {
-            System.Diagnostics.Process.Start(saveFilePath.GetFullPath(RPGListBox.SelectedItem.ToString()) + @"\" + TB_HeroName.Text);
+            string rpgPath = GetSelectedRpgFullPath();
+            ListEntry heroEntry = HeroListBox.SelectedItem as ListEntry;
+            if (string.IsNullOrEmpty(rpgPath) || heroEntry == null || heroEntry.IsNew) return;
+            string fullPath = Path.Combine(rpgPath, heroEntry.Key);
+            if (Directory.Exists(fullPath))
+                Process.Start(fullPath);
         }
         #endregion
+
         private void BTN_Refresh_Click(object sender, EventArgs e)
         {
-            RPGListBox.Items.Clear();
-            RPGListBox.Items.Add("(새로 만들기)");
-            foreach (SavePath item in saveFilePath)
-                RPGListBox.Items.Add(saveFilePath.ConvertName(item.nameEN));
+            PopulateRpgListBox(preserveSelection: false);
             RPGListBox.SelectedIndex = -1;
             RPGListBox_SelectedIndexChanged(sender, e);
         }
         #endregion
+
         private void CB_AutoLoad_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsAutoLoad = CB_AutoLoad.Checked;
         }
+
         private void NewMapSaveFileAutoSense_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.IsGrabitiSaveAutoAdd = CB_NewMapSaveFileAuto.Checked;
         }
+
         private void SavesReplayAutoSave_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             ReplayWatcher.EnableRaisingEvents = CB_NoSavesReplaySave.Enabled = Settings.IsAutoReplay = CB_SavesReplayAutoSave.Checked;
         }
+
         private void NoSavesReplaySave_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.NoSavedReplaySave = CB_NoSavesReplaySave.Checked;
         }
+
         #region [    Command Preset Setting    ]
         private void TabControl_CommandPreset_SelectedIndexChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.SelectedCommand = TabControl_CommandPreset.SelectedIndex + 1;
         }
+
         private void TB_CommandPreset1_TextChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.CommandPreset1 = TB_CommandPreset1.Text.Replace("\n\n", "\n").Replace("\r\n", "\n");
         }
+
         private void TB_CommandPreset2_TextChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.CommandPreset2 = TB_CommandPreset2.Text.Replace("\n\n", "\n").Replace("\r\n", "\n");
         }
+
         private void TB_CommandPreset3_TextChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.CommandPreset3 = TB_CommandPreset3.Text.Replace("\n\n", "\n").Replace("\r\n", "\n");
         }
         #endregion
-        #endregion
+
         #region [    Macro Tab Setting    ]
         #region [    Smart Key Setting    ]
-        private void Qbutton_Click(object sender, EventArgs e)
+        private void ToggleSmartKeyButton(MetroFramework.Controls.MetroButton button, Keys key, Image offImage, Image onImage)
         {
-            if (isSmartKey(Keys.Q))
+            if (isSmartKey(key))
             {
-                // 사용 안함
-                Qbutton.BackgroundImage = Properties.Resources.Qbutton;
-                SetSmartKey(Keys.Q, false);
+                button.BackgroundImage = offImage;
+                SetSmartKey(key, false);
             }
             else
             {
-                if (hotkeyCheck(Keys.Q)) return;
-                // 사용함
-                Qbutton.BackgroundImage = Properties.Resources.Q1button;
-                SetSmartKey(Keys.Q, true);
+                if (hotkeyCheck(key)) return;
+                button.BackgroundImage = onImage;
+                SetSmartKey(key, true);
             }
         }
-        private void Wbutton_Click(object sender, EventArgs e)
+
+        private void Qbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Qbutton, Keys.Q, Properties.Resources.Qbutton, Properties.Resources.Q1button);
+        private void Wbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Wbutton, Keys.W, Properties.Resources.Wbutton, Properties.Resources.W1button);
+        private void Ebutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Ebutton, Keys.E, Properties.Resources.Ebutton, Properties.Resources.E1button);
+        private void Rbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Rbutton, Keys.R, Properties.Resources.Rbutton, Properties.Resources.R1button);
+        private void Tbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Tbutton, Keys.T, Properties.Resources.Tbutton, Properties.Resources.T1button);
+        private void Abutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Abutton, Keys.A, Properties.Resources.Abutton, Properties.Resources.A1button);
+        private void Dbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Dbutton, Keys.D, Properties.Resources.Dbutton, Properties.Resources.D1button);
+        private void Fbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Fbutton, Keys.F, Properties.Resources.Fbutton, Properties.Resources.F1button);
+        private void Gbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Gbutton, Keys.G, Properties.Resources.Gbutton, Properties.Resources.G1button);
+        private void Zbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Zbutton, Keys.Z, Properties.Resources.Zbutton, Properties.Resources.Z1button);
+        private void Xbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Xbutton, Keys.X, Properties.Resources.Xbutton, Properties.Resources.X1button);
+        private void Cbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Cbutton, Keys.C, Properties.Resources.Cbutton, Properties.Resources.C1button);
+        private void Vbutton_Click(object sender, EventArgs e) => ToggleSmartKeyButton(Vbutton, Keys.V, Properties.Resources.Vbutton, Properties.Resources.V1button);
+
+        private void HandleBlockKeyToggle(CheckBox checkBox, Keys key, Action<bool> persist)
         {
-            if (isSmartKey(Keys.W))
+            if (IsUpdating) return;
+            bool enable = checkBox.Checked;
+            if (enable)
             {
-                // 사용 안함
-                Wbutton.BackgroundImage = Properties.Resources.Wbutton;
-                SetSmartKey(Keys.W, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.W)) return;
-                // 사용함
-                Wbutton.BackgroundImage = Properties.Resources.W1button;
-                SetSmartKey(Keys.W, true);
-            }
-        }
-        private void Ebutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.E))
-            {
-                // 사용 안함
-                Ebutton.BackgroundImage = Properties.Resources.Ebutton;
-                SetSmartKey(Keys.E, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.E)) return;
-                // 사용함
-                Ebutton.BackgroundImage = Properties.Resources.E1button;
-                SetSmartKey(Keys.E, true);
-            }
-        }
-        private void Rbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.R))
-            {
-                // 사용 안함
-                Rbutton.BackgroundImage = Properties.Resources.Rbutton;
-                SetSmartKey(Keys.R, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.R)) return;
-                // 사용함
-                Rbutton.BackgroundImage = Properties.Resources.R1button;
-                SetSmartKey(Keys.R, true);
-            }
-        }
-        private void Tbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.T))
-            {
-                // 사용 안함
-                Tbutton.BackgroundImage = Properties.Resources.Tbutton;
-                SetSmartKey(Keys.T, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.T)) return;
-                // 사용함
-                Tbutton.BackgroundImage = Properties.Resources.T1button;
-                SetSmartKey(Keys.T, true);
-            }
-        }
-        private void Abutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.A))
-            {
-                // 사용 안함
-                Abutton.BackgroundImage = Properties.Resources.Abutton;
-                SetSmartKey(Keys.A, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.A)) return;
-                // 사용함
-                Abutton.BackgroundImage = Properties.Resources.A1button;
-                SetSmartKey(Keys.A, true);
-            }
-        }
-        private void Dbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.D))
-            {
-                // 사용 안함
-                Dbutton.BackgroundImage = Properties.Resources.Dbutton;
-                SetSmartKey(Keys.D, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.D)) return;
-                // 사용함
-                Dbutton.BackgroundImage = Properties.Resources.D1button;
-                SetSmartKey(Keys.D, true);
-            }
-        }
-        private void Fbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.F))
-            {
-                // 사용 안함
-                Fbutton.BackgroundImage = Properties.Resources.Fbutton;
-                SetSmartKey(Keys.F, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.F)) return;
-                // 사용함
-                Fbutton.BackgroundImage = Properties.Resources.F1button;
-                SetSmartKey(Keys.F, true);
-            }
-        }
-        private void Gbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.G))
-            {
-                // 사용 안함
-                Gbutton.BackgroundImage = Properties.Resources.Gbutton;
-                SetSmartKey(Keys.G, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.G)) return;
-                // 사용함
-                Gbutton.BackgroundImage = Properties.Resources.G1button;
-                SetSmartKey(Keys.G, true);
-            }
-        }
-        private void Zbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.Z))
-            {
-                // 사용 안함
-                Zbutton.BackgroundImage = Properties.Resources.Zbutton;
-                SetSmartKey(Keys.Z, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.Z)) return;
-                // 사용함
-                Zbutton.BackgroundImage = Properties.Resources.Z1button;
-                SetSmartKey(Keys.Z, true);
-            }
-        }
-        private void Xbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.X))
-            {
-                // 사용 안함
-                Xbutton.BackgroundImage = Properties.Resources.Xbutton;
-                SetSmartKey(Keys.X, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.X)) return;
-                // 사용함
-                Xbutton.BackgroundImage = Properties.Resources.X1button;
-                SetSmartKey(Keys.X, true);
-            }
-        }
-        private void Cbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.C))
-            {
-                // 사용 안함
-                Cbutton.BackgroundImage = Properties.Resources.Cbutton;
-                SetSmartKey(Keys.C, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.C)) return;
-                // 사용함
-                Cbutton.BackgroundImage = Properties.Resources.C1button;
-                SetSmartKey(Keys.C, true);
-            }
-        }
-        private void Vbutton_Click(object sender, EventArgs e)
-        {
-            if (isSmartKey(Keys.V))
-            {
-                // 사용 안함
-                Vbutton.BackgroundImage = Properties.Resources.Vbutton;
-                SetSmartKey(Keys.V, false);
-            }
-            else
-            {
-                if (hotkeyCheck(Keys.V)) return;
-                // 사용함
-                Vbutton.BackgroundImage = Properties.Resources.V1button;
-                SetSmartKey(Keys.V, true);
-            }
-        }
-        private void RB_Prev_CheckedChanged(object sender, EventArgs e)
-        {
-            Settings.SmartKeyPreventionType = SmartKeyPreventionType;
-        }
-        private int SmartKeyPreventionType {
-            get {
-                if (RB_Prev2.Checked) return 1;
-                if (RB_Prev3.Checked) return 2;
-                if (RB_Prev4.Checked) return 3;
-                return 0;
-            }
-            set {
-                switch (value)
+                if (!hotkeyList.SetBlockedKey(key, true, out _))
                 {
-                    case 0:
-                        RB_Prev1.Checked = true;
-                        RB_Prev2.Checked =
-                        RB_Prev3.Checked =
-                        RB_Prev4.Checked = false;
-                        break;
-                    case 1:
-                        RB_Prev2.Checked = true;
-                        RB_Prev1.Checked =
-                        RB_Prev3.Checked =
-                        RB_Prev4.Checked = false;
-                        break;
-                    case 2:
-                        RB_Prev3.Checked = true;
-                        RB_Prev1.Checked =
-                        RB_Prev2.Checked =
-                        RB_Prev4.Checked = false;
-                        break;
-                    case 3:
-                        RB_Prev4.Checked = true;
-                        RB_Prev1.Checked =
-                        RB_Prev2.Checked =
-                        RB_Prev3.Checked = false;
-                        break;
+                    MetroDialog.OK(
+                        T("Option.Macro.HotkeyExistsTitle"),
+                        T("Option.Macro.BlockConflictMsg", GetHotkeyString(key)));
+                    bool prevUpdating = IsUpdating;
+                    IsUpdating = true;
+                    try
+                    {
+                        checkBox.Checked = false;
+                    }
+                    finally
+                    {
+                        IsUpdating = prevUpdating;
+                    }
+                    persist(false);
+                    return;
                 }
             }
+            else
+            {
+                hotkeyList.SetBlockedKey(key, false, out _);
+            }
+            persist(enable);
         }
+
+        private void CB_BlockEsc_CheckedChanged(object sender, EventArgs e)
+            => HandleBlockKeyToggle(CB_BlockEsc, Keys.Escape, value => Settings.IsBlockEsc = value);
+
+        private void CB_BlockSpace_CheckedChanged(object sender, EventArgs e)
+            => HandleBlockKeyToggle(CB_BlockSpace, Keys.Space, value => Settings.IsBlockSpace = value);
+
         private bool hotkeyCheck(Keys key)
         {
             if (hotkeyList.IsRegistered(key) && !isKeyReMapped(key))
             {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n채팅 단축키에서 먼저 해제해주시기 바랍니다.");
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
                 return true;
             }
             return false;
         }
         #endregion
+
         #region [    Key Remapping Setting    ]
-        private void Key7_Click(object sender, EventArgs e)
+        private static Keys GetSettingsKeyMap(int slot)
         {
-            KeyReMapDefault();
-            switch (Key7.Text)
+            switch (slot)
             {
-                case "7":
-                    Key7.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key7;
+                case 0: return (Keys)Settings.KeyMap7;
+                case 1: return (Keys)Settings.KeyMap8;
+                case 2: return (Keys)Settings.KeyMap4;
+                case 3: return (Keys)Settings.KeyMap5;
+                case 4: return (Keys)Settings.KeyMap1;
+                case 5: return (Keys)Settings.KeyMap2;
+                default: return Keys.None;
+            }
+        }
+
+        private static void SetSettingsKeyMap(int slot, Keys key)
+        {
+            int raw = (int)key;
+            switch (slot)
+            {
+                case 0: Settings.KeyMap7 = raw; break;
+                case 1: Settings.KeyMap8 = raw; break;
+                case 2: Settings.KeyMap4 = raw; break;
+                case 3: Settings.KeyMap5 = raw; break;
+                case 4: Settings.KeyMap1 = raw; break;
+                case 5: Settings.KeyMap2 = raw; break;
+            }
+        }
+
+        private void UpdateRemapSlotUI(int slot)
+        {
+            if (slot < 0 || slot >= RemapSlotCount) return;
+            switch (_remapStates[slot])
+            {
+                case KeyBindState.Idle:
+                    _remapButtons[slot].Text = RemapDigits[slot].ToString(CultureInfo.InvariantCulture);
+                    _remapLabels[slot].Text = T("Option.Macro.KeypadFormat", RemapDigits[slot]);
                     break;
-                case "...":
-                    Key7.Text = "7";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
+                case KeyBindState.Capturing:
+                    _remapButtons[slot].Text = "...";
+                    _remapLabels[slot].Text = T("Option.Macro.KeypadFormat", RemapDigits[slot]);
                     break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap7)) break;
-                    Key7.Text = "7";
-                    Key7Text.Text = "키패드7";
-                    UnRegisterReMappedKey(Keys.NumPad7);
-                    Settings.KeyMap7 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
+                case KeyBindState.Assigned:
+                    _remapButtons[slot].Text = "X";
+                    _remapLabels[slot].Text = GetHotkeyString(_remapKeys[slot]);
                     break;
             }
         }
-        private void Key8_Click(object sender, EventArgs e)
+
+        private void HandleRemapButtonClick(int slot)
         {
+            KeyBindState previousState = _remapStates[slot];
             KeyReMapDefault();
-            switch (Key8.Text)
+            switch (previousState)
             {
-                case "8":
-                    Key8.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key8;
+                case KeyBindState.Idle:
+                    _remapStates[slot] = KeyBindState.Capturing;
+                    _isRemapKeyInput = true;
+                    _targetRemapSlot = slot;
+                    UpdateRemapSlotUI(slot);
                     break;
-                case "...":
-                    Key8.Text = "8";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
+                case KeyBindState.Capturing:
+                    // Cancelled by KeyReMapDefault().
                     break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap8)) break;
-                    Key8.Text = "8";
-                    Key8Text.Text = "키패드8";
-                    UnRegisterReMappedKey(Keys.NumPad8);
-                    Settings.KeyMap8 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
+                case KeyBindState.Assigned:
+                    Keys oldKey = _remapKeys[slot];
+                    if (isRemappedSmartkey(oldKey)) break;
+                    if (oldKey != Keys.None
+                        && hotkeyList.TryGetOwner(oldKey, out HotkeyOwner owner)
+                        && owner == HotkeyOwner.KeyRemap)
+                    {
+                        hotkeyList.UnRegister(oldKey);
+                    }
+                    _remapKeys[slot] = Keys.None;
+                    _remapStates[slot] = KeyBindState.Idle;
+                    SetSettingsKeyMap(slot, Keys.None);
+                    UpdateRemapSlotUI(slot);
                     break;
             }
         }
-        private void Key4_Click(object sender, EventArgs e)
-        {
-            KeyReMapDefault();
-            switch (Key4.Text)
-            {
-                case "4":
-                    Key4.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key4;
-                    break;
-                case "...":
-                    Key4.Text = "4";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap4)) break;
-                    Key4.Text = "4";
-                    Key4Text.Text = "키패드4";
-                    UnRegisterReMappedKey(Keys.NumPad4);
-                    Settings.KeyMap4 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-            }
-        }
-        private void Key5_Click(object sender, EventArgs e)
-        {
-            KeyReMapDefault();
-            switch (Key5.Text)
-            {
-                case "5":
-                    Key5.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key5;
-                    break;
-                case "...":
-                    Key5.Text = "5";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap5)) break;
-                    Key5.Text = "5";
-                    Key5Text.Text = "키패드5";
-                    UnRegisterReMappedKey(Keys.NumPad5);
-                    Settings.KeyMap5 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-            }
-        }
-        private void Key1_Click(object sender, EventArgs e)
-        {
-            KeyReMapDefault();
-            switch (Key1.Text)
-            {
-                case "1":
-                    Key1.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key1;
-                    break;
-                case "...":
-                    Key1.Text = "1";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap1)) break;
-                    Key1.Text = "1";
-                    Key1Text.Text = "키패드1";
-                    UnRegisterReMappedKey(Keys.NumPad1);
-                    Settings.KeyMap1 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-            }
-        }
-        private void Key2_Click(object sender, EventArgs e)
-        {
-            KeyReMapDefault();
-            switch (Key2.Text)
-            {
-                case "2":
-                    Key2.Text = "...";
-                    IsRemapKeyInput = true;
-                    TargetKey = SelectedKeypadType.Key2;
-                    break;
-                case "...":
-                    Key2.Text = "2";
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-                case "X":
-                    if (isRemappedSmartkey((Keys)Settings.KeyMap2)) break;
-                    Key2.Text = "2";
-                    Key2Text.Text = "키패드2";
-                    UnRegisterReMappedKey(Keys.NumPad2);
-                    Settings.KeyMap2 = 0;
-                    IsRemapKeyInput = false;
-                    TargetKey = SelectedKeypadType.None;
-                    break;
-            }
-        }
+
+        private void Key7_Click(object sender, EventArgs e) => HandleRemapButtonClick(0);
+        private void Key8_Click(object sender, EventArgs e) => HandleRemapButtonClick(1);
+        private void Key4_Click(object sender, EventArgs e) => HandleRemapButtonClick(2);
+        private void Key5_Click(object sender, EventArgs e) => HandleRemapButtonClick(3);
+        private void Key1_Click(object sender, EventArgs e) => HandleRemapButtonClick(4);
+        private void Key2_Click(object sender, EventArgs e) => HandleRemapButtonClick(5);
+
         private void Toggle_KeyRemapping_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             KeyReMapDefault();
-            if (Toggle_KeyRemapping.Checked
-             &&(hotkeyList.IsRegistered((Keys)Settings.KeyMap7)
-             || hotkeyList.IsRegistered((Keys)Settings.KeyMap8)
-             || hotkeyList.IsRegistered((Keys)Settings.KeyMap4)
-             || hotkeyList.IsRegistered((Keys)Settings.KeyMap5)
-             || hotkeyList.IsRegistered((Keys)Settings.KeyMap1)
-             || hotkeyList.IsRegistered((Keys)Settings.KeyMap2)))
-            {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n스마트키나 키리맵핑, 채팅 단축키에서 먼저 해제해주시기 바랍니다.");
-                IsUpdating = true;
-                Toggle_KeyRemapping.Checked = false;
-                IsUpdating = false;
-                return;
-            }
-            Settings.IsKeyRemapped = Toggle_KeyRemapping.Checked;
+
             if (Toggle_KeyRemapping.Checked)
             {
-                if (Settings.KeyMap7 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap7, KeyRemapping, Keys.NumPad7);
-                if (Settings.KeyMap8 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap8, KeyRemapping, Keys.NumPad8);
-                if (Settings.KeyMap4 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap4, KeyRemapping, Keys.NumPad4);
-                if (Settings.KeyMap5 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap5, KeyRemapping, Keys.NumPad5);
-                if (Settings.KeyMap1 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap1, KeyRemapping, Keys.NumPad1);
-                if (Settings.KeyMap2 != 0)
-                    hotkeyList.Register((Keys)Settings.KeyMap2, KeyRemapping, Keys.NumPad2);
+                HashSet<Keys> seen = new HashSet<Keys>();
+                for (int i = 0; i < RemapSlotCount; i++)
+                {
+                    Keys key = _remapKeys[i];
+                    if (key == Keys.None) continue;
+                    bool duplicate = !seen.Add(key);
+                    bool ownedByOther = hotkeyList.TryGetOwner(key, out HotkeyOwner owner) && owner != HotkeyOwner.KeyRemap;
+                    if (duplicate || ownedByOther)
+                    {
+                        MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
+                        bool prevUpdating = IsUpdating;
+                        IsUpdating = true;
+                        try
+                        {
+                            Toggle_KeyRemapping.Checked = false;
+                        }
+                        finally
+                        {
+                            IsUpdating = prevUpdating;
+                        }
+                        return;
+                    }
+                }
+
+                Settings.IsKeyRemapped = true;
+                for (int i = 0; i < RemapSlotCount; i++)
+                {
+                    Keys key = _remapKeys[i];
+                    if (key != Keys.None)
+                        hotkeyList.Register(key, KeyRemapping, RemapTargetNumPads[i], false, true, HotkeyOwner.KeyRemap);
+                }
             }
             else
             {
-                if (Settings.KeyMap7 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap7);
-                if (Settings.KeyMap8 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap8);
-                if (Settings.KeyMap4 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap4);
-                if (Settings.KeyMap5 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap5);
-                if (Settings.KeyMap1 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap1);
-                if (Settings.KeyMap2 != 0)
-                    hotkeyList.UnRegister((Keys)Settings.KeyMap2);
+                Settings.IsKeyRemapped = false;
+                for (int i = 0; i < RemapSlotCount; i++)
+                {
+                    Keys key = _remapKeys[i];
+                    if (key != Keys.None
+                        && hotkeyList.TryGetOwner(key, out HotkeyOwner owner)
+                        && owner == HotkeyOwner.KeyRemap)
+                    {
+                        hotkeyList.UnRegister(key);
+                    }
+                }
             }
         }
+
         private void KeyReMapDefault()
         {
-            if (!IsRemapKeyInput) return;
-            switch (TargetKey)
+            if (!_isRemapKeyInput) return;
+            int slot = _targetRemapSlot;
+            _targetRemapSlot = -1;
+            _isRemapKeyInput = false;
+            if (slot >= 0 && slot < RemapSlotCount)
             {
-                case SelectedKeypadType.Key7:
-                    Key7.Text = "7";
-                    Settings.KeyMap7 = 0;
-                    break;
-                case SelectedKeypadType.Key8:
-                    Key8.Text = "8";
-                    Settings.KeyMap8 = 0;
-                    break;
-                case SelectedKeypadType.Key4:
-                    Key4.Text = "4";
-                    Settings.KeyMap4 = 0;
-                    break;
-                case SelectedKeypadType.Key5:
-                    Key5.Text = "5";
-                    Settings.KeyMap5 = 0;
-                    break;
-                case SelectedKeypadType.Key1:
-                    Key1.Text = "1";
-                    Settings.KeyMap1 = 0;
-                    break;
-                case SelectedKeypadType.Key2:
-                    Key2.Text = "2";
-                    Settings.KeyMap2 = 0;
-                    break;
+                _remapKeys[slot] = Keys.None;
+                _remapStates[slot] = KeyBindState.Idle;
+                SetSettingsKeyMap(slot, Keys.None);
+                UpdateRemapSlotUI(slot);
             }
-            TargetKey = SelectedKeypadType.None;
-            IsRemapKeyInput = false;
         }
+
         private bool isRemappedSmartkey(Keys key)
         {
             if (isSmartKey(key))
             {
-                MetroDialog.OK("이미 교차 활성화된 단축키", "해당 키는 스마트키가 활성화되어 있습니다.\n스마트키를 먼저 해제해주시기 바랍니다.");
+                MetroDialog.OK(T("Option.Macro.HotkeyCrossTitle"), T("Option.Macro.HotkeyCrossMsg"));
                 return true;
             }
             return false;
         }
+
         private void KeyReMapping_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {
-            if (!IsRemapKeyInput) return;
-            Keys key, hotkey = e.KeyCode;
-            string KeyText = GetHotkeyString(hotkey);
-            foreach (string item in new string[] { "Control", "Alt", "Shift", "Menu" })
-                if (KeyText.IndexOf(item) != -1)
-                    return;
+            if (!_isRemapKeyInput) return;
+            Keys hotkey = e.KeyCode;
+            if (IsModifierKey(hotkey)) return;
 
-            if (hotkeyList.IsRegistered(hotkey)
-             || isKeyReMapped(hotkey))
+            if (hotkeyList.IsRegistered(hotkey) || isKeyReMapped(hotkey) || AutoMouse.IsRegistered(hotkey))
             {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n스마트키나 키리맵핑, 채팅 단축키에서 먼저 해제해주시기 바랍니다.");
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
                 KeyReMapDefault();
                 return;
             }
+
+            int slot = _targetRemapSlot;
+            _targetRemapSlot = -1;
+            _isRemapKeyInput = false;
+            if (slot < 0 || slot >= RemapSlotCount) return;
+
             GB_KeyReMap.Focus();
-            switch (TargetKey)
-            {
-                case SelectedKeypadType.Key7:
-                    key = Keys.NumPad7;
-                    Settings.KeyMap7 = (int)hotkey;
-                    Key7Text.Text = KeyText;
-                    Key7.Text = "X";
-                    break;
-                case SelectedKeypadType.Key8:
-                    key = Keys.NumPad8;
-                    Settings.KeyMap8 = (int)hotkey;
-                    Key8Text.Text = KeyText;
-                    Key8.Text = "X";
-                    break;
-                case SelectedKeypadType.Key4:
-                    key = Keys.NumPad4;
-                    Settings.KeyMap4 = (int)hotkey;
-                    Key4Text.Text = KeyText;
-                    Key4.Text = "X";
-                    break;
-                case SelectedKeypadType.Key5:
-                    key = Keys.NumPad5;
-                    Settings.KeyMap5 = (int)hotkey;
-                    Key5Text.Text = KeyText;
-                    Key5.Text = "X";
-                    break;
-                case SelectedKeypadType.Key1:
-                    key = Keys.NumPad1;
-                    Settings.KeyMap1 = (int)hotkey;
-                    Key1Text.Text = KeyText;
-                    Key1.Text = "X";
-                    break;
-                case SelectedKeypadType.Key2:
-                    key = Keys.NumPad2;
-                    Settings.KeyMap2 = (int)hotkey;
-                    Key2Text.Text = KeyText;
-                    Key2.Text = "X";
-                    break;
-                default:
-                    TargetKey = SelectedKeypadType.None;
-                    IsRemapKeyInput = false;
-                    return;
-            }
-            if (Toggle_KeyRemapping.Checked) RegisterReMappedKey(hotkey, key);
-            TargetKey = SelectedKeypadType.None;
-            IsRemapKeyInput = false;
+            _remapKeys[slot] = hotkey;
+            _remapStates[slot] = KeyBindState.Assigned;
+            SetSettingsKeyMap(slot, hotkey);
+            UpdateRemapSlotUI(slot);
+            if (Toggle_KeyRemapping.Checked)
+                RegisterReMappedKey(hotkey, RemapTargetNumPads[slot]);
         }
+
         private void KeyReMap_Leave(object sender, EventArgs e)
         {
             KeyReMapDefault();
         }
         #endregion
+
         #region [    Text Macro Setting    ]
-        private void RB_Chat_SetCurrentFont(int type, bool state)
+        private void SetChatSlotFont(int slotIndex, int type, bool state)
         {
-            switch (CurrentChatIndex)
+            if (slotIndex < 0 || slotIndex >= _chatSlotButtons.Length) return;
+            RadioButton button = _chatSlotButtons[slotIndex];
+            switch (type)
             {
                 case 0:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat1.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat1.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
+                    button.Font = state ? ChatSlotBoldFont : ChatSlotRegularFont;
+                    break;
                 case 1:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat2.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat2.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 2:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat3.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat3.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 3:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat4.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat4.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 4:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat5.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat5.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 5:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat6.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat6.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 6:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat7.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat7.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 7:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat8.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat8.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 8:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat9.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat9.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
-                case 9:
-                    switch (type)
-                    {
-                        case 0:
-                            RB_Chat0.Font = state ? new Font("맑은 고딕", 9F, FontStyle.Bold) : new Font("맑은 고딕", 9F);
-                            return;
-                        case 1:
-                            RB_Chat0.ForeColor = state ? Color.Red : SystemColors.ControlText;
-                            return;
-                    }
-                    return;
+                    button.ForeColor = state ? Color.Red : SystemColors.ControlText;
+                    break;
             }
         }
+
+        private void UpdateChatMacroLocaleUI()
+        {
+            if (_isChatHotkeyInput)
+            {
+                Label_ChatHotkey.Text = GetHotkeyString(chatHotkeyList[CurrentChatIndex].Hotkey);
+                BTN_SetChatHotkey.Text = "...";
+                return;
+            }
+
+            bool hasHotkey = chatHotkeyList.IsKeyRegisted(CurrentChatIndex);
+            Label_ChatHotkey.Text = GetHotkeyString(chatHotkeyList[CurrentChatIndex].Hotkey);
+            BTN_SetChatHotkey.Text = hasHotkey ? T("Option.Macro.ClearHotkey") : T("Option.Macro.SetHotkey");
+        }
+
         private void RB_Chat_CheckedChanged(object sender, EventArgs e)
         {
-            if (RB_Chat1.Checked) CurrentChatIndex = 0;
-            else if (RB_Chat2.Checked) CurrentChatIndex = 1;
-            else if (RB_Chat3.Checked) CurrentChatIndex = 2;
-            else if (RB_Chat4.Checked) CurrentChatIndex = 3;
-            else if (RB_Chat5.Checked) CurrentChatIndex = 4;
-            else if (RB_Chat6.Checked) CurrentChatIndex = 5;
-            else if (RB_Chat7.Checked) CurrentChatIndex = 6;
-            else if (RB_Chat8.Checked) CurrentChatIndex = 7;
-            else if (RB_Chat9.Checked) CurrentChatIndex = 8;
-            else if (RB_Chat0.Checked) CurrentChatIndex = 9;
+            if (IsUpdating) return;
+            RadioButton rb = sender as RadioButton;
+            if (rb == null || !rb.Checked) return;
+
+            int index = Array.IndexOf(_chatSlotButtons, rb);
+            if (index < 0) return;
+
+            _isChatHotkeyInput = false;
+            CurrentChatIndex = index;
+
+            bool prevUpdating = IsUpdating;
             IsUpdating = true;
-            TB_ChatMacro.Text = chatHotkeyList[CurrentChatIndex].ChatMessage;
-            Label_ChatHotkey.Text = GetHotkeyString(chatHotkeyList[CurrentChatIndex].Hotkey);
-            BTN_SetChatHotkey.Text = chatHotkeyList.IsKeyRegisted(CurrentChatIndex) ? "단축키 해제" : "단축키 지정";
-            Toggle_ChatMacro.Checked = chatHotkeyList[CurrentChatIndex].IsRegisted;
-            IsUpdating = false;
-        }
-        private void BTN_SetChatHotkey_Click(object sender, EventArgs e)
-        {
-            switch (BTN_SetChatHotkey.Text)
+            try
             {
-                case "단축키 지정":
-                    BTN_SetChatHotkey.Text = "...";
-                    IsChatHotkeyInput = true;
-                    break;
-                case "...":
-                    BTN_SetChatHotkey.Text = "단축키 지정";
-                    IsChatHotkeyInput = false;
-                    break;
-                case "단축키 해제":
-                    if (chatHotkeyList[CurrentChatIndex].IsRegisted)
-                    {
-                        IsUpdating = true;
-                        Toggle_ChatMacro.Checked = false;
-                        chatHotkeyList.UnRegister(CurrentChatIndex);
-                        RB_Chat_SetCurrentFont(1, false);
-                        IsUpdating = false;
-                    }
-                    BTN_SetChatHotkey.Text = "단축키 지정";
-                    Label_ChatHotkey.Text = "없음";
-                    chatHotkeyList[CurrentChatIndex].Hotkey = 0;
-                    IsChatHotkeyInput = false;
-                    RB_Chat_SetCurrentFont(0, false);
-                    chatHotkeyList.Save();
-                    break;
+                TB_ChatMacro.Text = chatHotkeyList[CurrentChatIndex].ChatMessage;
+                Toggle_ChatMacro.Checked = chatHotkeyList[CurrentChatIndex].IsRegisted;
+                UpdateChatMacroLocaleUI();
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
             }
         }
+
+        private void BTN_SetChatHotkey_Click(object sender, EventArgs e)
+        {
+            if (_isChatHotkeyInput)
+            {
+                _isChatHotkeyInput = false;
+                UpdateChatMacroLocaleUI();
+                return;
+            }
+
+            if (chatHotkeyList.IsKeyRegisted(CurrentChatIndex))
+            {
+                if (chatHotkeyList[CurrentChatIndex].IsRegisted)
+                {
+                    bool prevUpdating = IsUpdating;
+                    IsUpdating = true;
+                    try
+                    {
+                        Toggle_ChatMacro.Checked = false;
+                        chatHotkeyList.UnRegister(CurrentChatIndex);
+                        SetChatSlotFont(CurrentChatIndex, 1, false);
+                    }
+                    finally
+                    {
+                        IsUpdating = prevUpdating;
+                    }
+                }
+                chatHotkeyList[CurrentChatIndex].Hotkey = Keys.None;
+                SetChatSlotFont(CurrentChatIndex, 0, false);
+                UpdateChatMacroLocaleUI();
+                chatHotkeyList.Save();
+                return;
+            }
+
+            _isChatHotkeyInput = true;
+            UpdateChatMacroLocaleUI();
+        }
+
         private void TB_ChatMacro_TextChanged(object sender, EventArgs e)
         {
+            if (IsUpdating) return;
             chatHotkeyList[CurrentChatIndex].ChatMessage = TB_ChatMacro.Text;
             chatHotkeyList.Save();
         }
+
         private void BTN_SetChatHotkey_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {
-            if (!IsChatHotkeyInput) return;
+            if (!_isChatHotkeyInput) return;
             Keys hotkey = e.KeyCode;
-            string KeyText = GetHotkeyString(hotkey);
-            foreach (string item in new string[] { "Control", "Alt", "Shift", "Menu" })
-                if (KeyText.IndexOf(item) != -1)
-                    return;
-            if (hotkeyList.IsRegistered(hotkey)
-             || isKeyReMapped(hotkey))
+            if (IsModifierKey(hotkey)) return;
+
+            if (hotkeyList.IsRegistered(hotkey) || isKeyReMapped(hotkey) || AutoMouse.IsRegistered(hotkey))
             {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n스마트키나 키리맵핑, 채팅 단축키에서 먼저 해제해주시기 바랍니다.");
-                BTN_SetChatHotkey.Text = "단축키 지정";
-                Label_ChatHotkey.Text = "없음";
-                chatHotkeyList[CurrentChatIndex].Hotkey = 0;
-                IsChatHotkeyInput = false;
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
+                _isChatHotkeyInput = false;
+                chatHotkeyList[CurrentChatIndex].Hotkey = Keys.None;
+                UpdateChatMacroLocaleUI();
+                chatHotkeyList.Save();
                 return;
             }
+
+            _isChatHotkeyInput = false;
             GB_ChatMacro.Focus();
             chatHotkeyList[CurrentChatIndex].Hotkey = hotkey;
-            Label_ChatHotkey.Text = KeyText;
-            BTN_SetChatHotkey.Text = "단축키 해제";
-            RB_Chat_SetCurrentFont(0, true);
+            SetChatSlotFont(CurrentChatIndex, 0, true);
+            UpdateChatMacroLocaleUI();
+            chatHotkeyList.Save();
         }
+
         private void BTN_SetChatHotkey_Leave(object sender, EventArgs e)
         {
-            if (!IsChatHotkeyInput) return;
-            BTN_SetChatHotkey.Text = "단축키 지정";
-            Label_ChatHotkey.Text = "없음";
-            IsChatHotkeyInput = false;
+            if (!_isChatHotkeyInput) return;
+            _isChatHotkeyInput = false;
+            UpdateChatMacroLocaleUI();
         }
+
         private void Toggle_ChatMacro_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             if (!chatHotkeyList.IsKeyRegisted(CurrentChatIndex))
             {
-                MetroDialog.OK("단축키가 지정되지 않음", "단축키가 설정되어 있지 않습니다.\n우선, 단축키를 지정해주시기 바랍니다.");
-                goto UnCheck;
+                MetroDialog.OK(T("Option.Macro.HotkeyNotSetTitle"), T("Option.Macro.HotkeyNotSetMsg"));
+                RevertChatMacroToggle();
+                return;
             }
             if (!Toggle_ChatMacro.Checked)
             {
                 chatHotkeyList.UnRegister(CurrentChatIndex);
-                RB_Chat_SetCurrentFont(1, false);
+                SetChatSlotFont(CurrentChatIndex, 1, false);
                 chatHotkeyList.Save();
                 return;
             }
             if (hotkeyList.IsRegistered(chatHotkeyList[CurrentChatIndex].Hotkey))
             {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n스마트키나 키리맵핑, 채팅 단축키에서 먼저 해제해주시기 바랍니다.");
-                goto UnCheck;
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
+                RevertChatMacroToggle();
+                return;
             }
-            chatHotkeyList.Register(CurrentChatIndex);
-            RB_Chat_SetCurrentFont(1, true);
+            if (!chatHotkeyList.Register(CurrentChatIndex))
+            {
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
+                RevertChatMacroToggle();
+                return;
+            }
+            SetChatSlotFont(CurrentChatIndex, 1, true);
             chatHotkeyList.Save();
-            return;
-        UnCheck:
+        }
+
+        private void RevertChatMacroToggle()
+        {
+            bool prevUpdating = IsUpdating;
             IsUpdating = true;
-            Toggle_ChatMacro.Checked = false;
-            IsUpdating = false;
+            try
+            {
+                Toggle_ChatMacro.Checked = false;
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
         #endregion
+
         #region [    Auto Mouse Setting    ]
+        private void UpdateAutoMouseUI()
+        {
+            bool capLeft = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Left;
+            bool capRight = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Right;
+            bool capOff = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Off;
+
+            BTN_AutoLeftMouseOn.Text = capLeft
+                ? "..."
+                : (AutoMouse.LeftStartKey == Keys.None ? T("Option.Macro.LeftClick") : T("Option.Macro.ClearKey"));
+            BTN_AutoRightMouseOn.Text = capRight
+                ? "..."
+                : (AutoMouse.RightStartKey == Keys.None ? T("Option.Macro.RightClick") : T("Option.Macro.ClearKey"));
+            BTN_AutoMouseOff.Text = capOff
+                ? "..."
+                : (AutoMouse.EndKey == Keys.None ? T("Option.Macro.EndKey") : T("Option.Macro.ClearKey"));
+
+            Label_AutoLeftMouseOn.Text = GetHotkeyString(AutoMouse.LeftStartKey);
+            Label_AutoRightMouseOn.Text = GetHotkeyString(AutoMouse.RightStartKey);
+            Label_AutoMouseOff.Text = GetHotkeyString(AutoMouse.EndKey);
+            Label_AutoMouseDelay.Text = $"{AutoMouse.Interval} ms";
+        }
+
         private void Toggle_AutoMouse_CheckedChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
-            if ((AutoMouse.LeftStartKey != 0
-             || AutoMouse.RightStartKey != 0)
-             && AutoMouse.EndKey != 0)
+            if ((AutoMouse.LeftStartKey != Keys.None || AutoMouse.RightStartKey != Keys.None)
+                && AutoMouse.EndKey != Keys.None)
             {
                 AutoMouse.Enabled = Toggle_AutoMouse.Checked;
                 return;
             }
-            MetroDialog.OK("미지정 단축키 발견", "지정되지 않은 단축키가 있습니다.\n최소한 한쪽 시작 단축키는 지정해주세요.");
+            MetroDialog.OK(T("Option.Macro.HotkeyNotSetTitle"), T("Option.Macro.HotkeyAtLeastOneMsg"));
+            bool prevUpdating = IsUpdating;
             IsUpdating = true;
-            Toggle_AutoMouse.Checked = false;
-            IsUpdating = false;
+            try
+            {
+                Toggle_AutoMouse.Checked = false;
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+
+        private void SetAutoMouseDisabled()
+        {
+            AutoMouse.Enabled = false;
+            bool prevUpdating = IsUpdating;
+            IsUpdating = true;
+            try
+            {
+                Toggle_AutoMouse.Checked = false;
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
+        }
+
         private void BTN_AutoLeftMouseOn_Click(object sender, EventArgs e)
         {
-            if (AutoMouse.Enabled && AutoMouse.RightStartKey == 0)
-                AutoMouse.Enabled = Toggle_AutoMouse.Checked = false;
-            if (IsAutoMouseInput || AutoMouse.LeftStartKey != 0)
+            bool wasCapturing = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Left;
+            if (AutoMouse.Enabled && AutoMouse.RightStartKey == Keys.None)
+                SetAutoMouseDisabled();
+
+            if (wasCapturing || _isAutoMouseInput || AutoMouse.LeftStartKey != Keys.None)
             {
-                Label_AutoLeftMouseOn.Text = "없음";
-                BTN_AutoLeftMouseOn.Text = "좌클";
-                AutoMouse.LeftStartKey = 0;
+                _isAutoMouseInput = false;
+                _targetMouse = SelectedAutoMouseType.None;
+                if (!wasCapturing)
+                    AutoMouse.LeftStartKey = Keys.None;
+                UpdateAutoMouseUI();
                 return;
             }
-            TargetMouse = SelectedAutoMouseType.Left;
-            IsAutoMouseInput = true;
-            BTN_AutoLeftMouseOn.Text = "...";
+            _targetMouse = SelectedAutoMouseType.Left;
+            _isAutoMouseInput = true;
+            UpdateAutoMouseUI();
         }
+
         private void BTN_AutoRightMouseOn_Click(object sender, EventArgs e)
         {
-            if (AutoMouse.Enabled && AutoMouse.LeftStartKey == 0)
-                AutoMouse.Enabled = Toggle_AutoMouse.Checked = false;
-            if (IsAutoMouseInput || AutoMouse.RightStartKey != 0)
+            bool wasCapturing = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Right;
+            if (AutoMouse.Enabled && AutoMouse.LeftStartKey == Keys.None)
+                SetAutoMouseDisabled();
+
+            if (wasCapturing || _isAutoMouseInput || AutoMouse.RightStartKey != Keys.None)
             {
-                Label_AutoRightMouseOn.Text = "없음";
-                BTN_AutoRightMouseOn.Text = "우클";
-                AutoMouse.RightStartKey = 0;
+                _isAutoMouseInput = false;
+                _targetMouse = SelectedAutoMouseType.None;
+                if (!wasCapturing)
+                    AutoMouse.RightStartKey = Keys.None;
+                UpdateAutoMouseUI();
                 return;
             }
-            TargetMouse = SelectedAutoMouseType.Right;
-            IsAutoMouseInput = true;
-            BTN_AutoRightMouseOn.Text = "...";
+            _targetMouse = SelectedAutoMouseType.Right;
+            _isAutoMouseInput = true;
+            UpdateAutoMouseUI();
         }
+
         private void BTN_AutoMouseOff_Click(object sender, EventArgs e)
         {
+            bool wasCapturing = _isAutoMouseInput && _targetMouse == SelectedAutoMouseType.Off;
             if (AutoMouse.Enabled)
-                AutoMouse.Enabled = Toggle_AutoMouse.Checked = false;
-            if (IsAutoMouseInput || AutoMouse.EndKey != 0)
+                SetAutoMouseDisabled();
+
+            if (wasCapturing || _isAutoMouseInput || AutoMouse.EndKey != Keys.None)
             {
-                Label_AutoMouseOff.Text = "없음";
-                BTN_AutoMouseOff.Text = "종료";
-                AutoMouse.EndKey = 0;
+                _isAutoMouseInput = false;
+                _targetMouse = SelectedAutoMouseType.None;
+                if (!wasCapturing)
+                    AutoMouse.EndKey = Keys.None;
+                UpdateAutoMouseUI();
                 return;
             }
-            TargetMouse = SelectedAutoMouseType.Off;
-            IsAutoMouseInput = true;
-            BTN_AutoMouseOff.Text = "...";
+            _targetMouse = SelectedAutoMouseType.Off;
+            _isAutoMouseInput = true;
+            UpdateAutoMouseUI();
         }
+
         private void TrB_AutoMouseDelay_ValueChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Label_AutoMouseDelay.Text = $"{TrB_AutoMouseDelay.Value} ms";
             AutoMouse.Interval = TrB_AutoMouseDelay.Value;
         }
+
         private void AutoMouse_PreviewKeyDown(object sender, PreviewKeyDownEventArgs e)
         {
-            if (!IsAutoMouseInput) return;
+            if (!_isAutoMouseInput) return;
             Keys hotkey = e.KeyCode;
-            string KeyText = GetHotkeyString(hotkey);
-            foreach (string item in new string[] { "Control", "Alt", "Shift", "Menu" })
-                if (KeyText.IndexOf(item) != -1)
-                    return;
+            if (IsModifierKey(hotkey)) return;
+
+            SelectedAutoMouseType target = _targetMouse;
+            _isAutoMouseInput = false;
+            _targetMouse = SelectedAutoMouseType.None;
+
             if (hotkeyList.IsRegistered(hotkey) || isKeyReMapped(hotkey) || AutoMouse.IsRegistered(hotkey))
             {
-                MetroDialog.OK("이미 등록된 단축키", "해당 키가 이미 단축키로 등록되어 있습니다.\n스마트키나 키리맵핑, 채팅 단축키에서 먼저 해제해주시기 바랍니다.");
-                switch (TargetMouse)
+                MetroDialog.OK(T("Option.Macro.HotkeyExistsTitle"), T("Option.Macro.HotkeyAnyConflictMsg"));
+                switch (target)
                 {
-                    case SelectedAutoMouseType.Off:
-                        Label_AutoMouseOff.Text = "없음";
-                        BTN_AutoMouseOff.Text = "종료";
-                        AutoMouse.EndKey = 0;
-                        break;
-                    case SelectedAutoMouseType.Left:
-                        Label_AutoLeftMouseOn.Text = "없음";
-                        BTN_AutoLeftMouseOn.Text = "좌클";
-                        AutoMouse.LeftStartKey = 0;
-                        break;
-                    case SelectedAutoMouseType.Right:
-                        Label_AutoRightMouseOn.Text = "없음";
-                        BTN_AutoRightMouseOn.Text = "우클";
-                        AutoMouse.RightStartKey = 0;
-                        break;
+                    case SelectedAutoMouseType.Off: AutoMouse.EndKey = Keys.None; break;
+                    case SelectedAutoMouseType.Left: AutoMouse.LeftStartKey = Keys.None; break;
+                    case SelectedAutoMouseType.Right: AutoMouse.RightStartKey = Keys.None; break;
                 }
             }
             else
             {
                 GB_AutoMouse.Focus();
-                switch (TargetMouse)
+                switch (target)
                 {
-                    case SelectedAutoMouseType.Off:
-                        Label_AutoMouseOff.Text = KeyText;
-                        BTN_AutoMouseOff.Text = "해제";
-                        AutoMouse.EndKey = hotkey;
-                        break;
-                    case SelectedAutoMouseType.Left:
-                        Label_AutoLeftMouseOn.Text = KeyText;
-                        BTN_AutoLeftMouseOn.Text = "해제";
-                        AutoMouse.LeftStartKey = hotkey;
-                        break;
-                    case SelectedAutoMouseType.Right:
-                        Label_AutoRightMouseOn.Text = KeyText;
-                        BTN_AutoRightMouseOn.Text = "해제";
-                        AutoMouse.RightStartKey = hotkey;
-                        break;
+                    case SelectedAutoMouseType.Off: AutoMouse.EndKey = hotkey; break;
+                    case SelectedAutoMouseType.Left: AutoMouse.LeftStartKey = hotkey; break;
+                    case SelectedAutoMouseType.Right: AutoMouse.RightStartKey = hotkey; break;
                 }
             }
-            IsAutoMouseInput = false;
+            UpdateAutoMouseUI();
         }
+
         private void BTN_AutoMouse_Leave(object sender, EventArgs e)
         {
-            if (!IsAutoMouseInput) return;
-            switch (TargetMouse)
-            {
-                case SelectedAutoMouseType.Off:
-                    Label_AutoMouseOff.Text = "없음";
-                    BTN_AutoMouseOff.Text = "종료";
-                    AutoMouse.EndKey = 0;
-                    break;
-                case SelectedAutoMouseType.Left:
-                    Label_AutoLeftMouseOn.Text = "없음";
-                    BTN_AutoLeftMouseOn.Text = "좌클";
-                    AutoMouse.LeftStartKey = 0;
-                    break;
-                case SelectedAutoMouseType.Right:
-                    Label_AutoRightMouseOn.Text = "없음";
-                    BTN_AutoRightMouseOn.Text = "우클";
-                    AutoMouse.RightStartKey = 0;
-                    break;
-            }
-            IsAutoMouseInput = false;
+            if (!_isAutoMouseInput) return;
+            _isAutoMouseInput = false;
+            _targetMouse = SelectedAutoMouseType.None;
+            UpdateAutoMouseUI();
         }
         #endregion
         #endregion
-        private void CommandListBox_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            string value = CommandListBox.SelectedItem.ToString();
-            switch (value)
-            {
-                case "dr":
-                    Label_CommandTitle.Text = "반응 지연시간 설정";
-                    Label_CommandKR.Text = "ㅇㄱ";
-                    Label_ParameterValue.Text = "0 ~ 550";
-                    TB_CommandDescription.Text = "워크래프트의 컨트롤 지연시간을 설정합니다.\r\n다른 툴과 다르게, 워크래프트와 프로그램 동시 실행시에 자동으로 지정된 수치로 적용됩니다.\r\n일반적으로 15~45의 수치가 가장 보편적으로 사용됩니다.\n일부 맵에서 시작 한정으로 550의 수치를 사용하나, Cirnix의 경우, 자동으로 해당 기능이 적용되므로 사용할 필요가 없습니다.";
-                    break;
-                case "ss":
-                    Label_CommandTitle.Text = "시작 대기시간 설정";
-                    Label_CommandKR.Text = "ㄴㄴ";
-                    Label_ParameterValue.Text = "0 ~ 6";
-                    TB_CommandDescription.Text = "대기실에서 게임 시작을 누를시 발생하는 대기시간을 조정합니다.\r\n다른 툴과 다르게, 워크래프트와 프로그램 동시 실행시에 자동으로 지정된 수치로 적용됩니다.";
-                    break;
-                case "rg":
-                    Label_CommandTitle.Text = "자동 대기실 새로고침";
-                    Label_CommandKR.Text = "ㄱㅎ";
-                    Label_ParameterValue.Text = "(선택) 1 ~ 2147483647";
-                    TB_CommandDescription.Text = "서버에서 지원하는 /rg 명령어를 11초 간격으로 자동으로 입력해줍니다.\r\n매개변수를 입력하지 않을 시, 횟수 제한없이 동작하며, 다시 입력시, 작동을 중지합니다.\r\n다른 툴과 다르게, 게임이 시작될 경우에 한해서, 자동으로 해당 기능이 중지됩니다.";
-                    break;
-                case "set":
-                    Label_CommandTitle.Text = "세이브 분류 선택";
-                    Label_CommandKR.Text = "ㄴㄷㅅ";
-                    Label_ParameterValue.Text = "분류 이름";
-                    TB_CommandDescription.Text = "세이브 분류를 지정합니다.\r\n입력한 분류가 존재하지 않을 경우, 즉시 해당 분류를 생성 후 지정합니다.";
-                    break;
-                case "lc":
-                    Label_CommandTitle.Text = "세이브 코드 로드";
-                    Label_CommandKR.Text = "ㅣㅊ";
-                    Label_ParameterValue.Text = "(선택) 분류 이름";
-                    TB_CommandDescription.Text = "현재 지정된 세이브를 즉시 로드합니다.\r\nGrabiti's RPG Creator로 제작된 맵만 지원하며, 로드 직후 설정된 명령어 프리셋을 입력합니다.\r\n분류 이름을 입력할 경우, 해당 분류의 최신 세이브를 로드하며, 현재 로드 지정 대상도 즉시 변경합니다.";
-                    break;
-                case "tlc":
-                    Label_CommandTitle.Text = "TWR세이브 코드 로드";
-                    Label_CommandKR.Text = "싳";
-                    Label_ParameterValue.Text = "(선택) 분류 이름";
-                    TB_CommandDescription.Text = "현재 지정된 세이브를 즉시 로드합니다.\r\nTWRPG맵만 지원하며, 로드 직후 설정된 명령어 프리셋을 입력합니다.\r\n분류 이름을 입력할 경우, 해당 분류의 최신 세이브를 로드하며, 현재 로드 지정 대상도 즉시 변경합니다.";
-                    break;
-                case "olc":
-                    Label_CommandTitle.Text = "원피스 랜던 디펜스 세이브 코드 로드";
-                    Label_CommandKR.Text = "ㅐㅣㅊ";
-                    Label_ParameterValue.Text = "(선택) 분류 이름";
-                    TB_CommandDescription.Text = "현재 지정된 세이브를 즉시 로드합니다.\r\n원피스 랜덤 디펜스맵만 지원하며, 로드 직후 설정된 명령어 프리셋을 입력합니다.\r\n분류 이름을 입력할 경우, 해당 분류의 최신 세이브를 로드하며, 현재 로드 지정 대상도 즉시 변경합니다.";
-                    break;
-                case "cmd":
-                    Label_CommandTitle.Text = "명령어 프리셋 로드";
-                    Label_CommandKR.Text = "층";
-                    Label_ParameterValue.Text = "1 ~ 3";
-                    TB_CommandDescription.Text = "지정된 명령어 프리셋을 입력하여 줍니다.";
-                    break;
-                case "cam":
-                    Label_CommandTitle.Text = "카메라 시야 거리 설정";
-                    Label_CommandKR.Text = "시야";
-                    Label_ParameterValue.Text = "0 ~ 6000";
-                    TB_CommandDescription.Text = "카메라의 시야를 조절합니다.\r\n워크래프트의 기본 시야는 1650이며, 일반적인 RPG맵의 '-시야 100'은 1700, '-시야 150'은 2550의 시야를 가집니다.\r\n추천 시야 거리는 3550가량이며, 권장 최대 시야는 4050입니다.";
-                    break;
-                case "camy":
-                    Label_CommandTitle.Text = "카메라 Y축 각도 설정";
-                    Label_CommandKR.Text = "ㅊ므ㅛ";
-                    Label_ParameterValue.Text = "0 ~ 360";
-                    TB_CommandDescription.Text = "카메라의 수직 각도를 조절합니다.\r\n워크래프트의 기본 수직 각도는 304이며, 화면을 수직으로 내려보는 각도는 270입니다.\r\n수치가 크면 클수록 아래로 내려가며, 낮으면 낮을수록 위로 올라갑니다.";
-                    break;
-                case "camx":
-                    Label_CommandTitle.Text = "카메라 X축 각도 설정";
-                    Label_CommandKR.Text = "ㅊ믙";
-                    Label_ParameterValue.Text = "0 ~ 360";
-                    TB_CommandDescription.Text = "카메라의 수평 각도를 조절합니다.\r\n워크래프트의 기본 수평 각도는 90이며, 수치가 크면 클수록 우측으로 회전하고, 낮으면 낮을수록 좌측으로 회전합니다.";
-                    break;
-                case "hp":
-                    Label_CommandTitle.Text = "최대 체력수치 제거";
-                    Label_CommandKR.Text = "ㅗㅔ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "상태 창에 표기되는 최대 체력수치를 제거하여 체력수치가 사라지는 증상을 완화합니다.\r\n사용 시, 현재 체력의 수치만 확인할 수 있으며, 다시 입력시, 해당 기능을 사용하지 않습니다.";
-                    break;
-                case "dice":
-                    Label_CommandTitle.Text = "주사위 굴리기";
-                    Label_CommandKR.Text = "주사위";
-                    Label_ParameterValue.Text = "(선택) 0 ~ 2147483646";
-                    TB_CommandDescription.Text = "매개변수를 최대값으로 랜덤한 정수를 출력합니다.\r\n매개변수를 입력하지 않을 시, 최대값이 100으로 설정됩니다.";
-                    break;
-                case "mo":
-                    Label_CommandTitle.Text = "메모리 최적화";
-                    Label_CommandKR.Text = "ㅡㅐ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "워크래프트가 사용 중인 메모리를 최적화합니다.\r\n메모리를 최적화함으로써, 페이탈로 인한 워크래프트 강제 종료 현상을 최소화 할 수 있지만, 컴퓨터 사양이 낮은 유저의 경우, 인 게임 최적화를 사용시에 잔렉이 발생할 수 있습니다.\r\n명령어 사용 직후, 5초간 메모리의 변화량을 체크하여 알려줍니다.";
-                    break;
-                case "chk":
-                    Label_CommandTitle.Text = "치트맵 판독";
-                    Label_CommandKR.Text = "체크";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "프로그램에 사전에 등록된 구문을 이용하여, 해당 맵에 치트셋이 삽입되어 있는지 확인합니다.\r\n현재 지원하는 치트셋은 '갯힝', '소울상디' 치트셋이며, 제보해주시는대로 추가 지원도 고려하고 있습니다.";
-                    break;
-                case "rework":
-                    Label_CommandTitle.Text = "리워크";
-                    Label_CommandKR.Text = "ㄱㄷ재가";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "워크래프트의 리워크 기능입니다.";
-                    break;
-                case "j":
-                    Label_CommandTitle.Text = "방 입장";
-                    Label_CommandKR.Text = "ㅓ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "워크래프트의 지정된 방으로 입장합니다.";
-                    break;
-                case "c":
-                    Label_CommandTitle.Text = "방 생성";
-                    Label_CommandKR.Text = "ㅊ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "워크래프트의 방을 생성합니다.\r\n 생성할때 이전에 만들었던 방의 맵으로 생성됩니다.";
-                    break;
-                case "wa":
-                    Label_CommandTitle.Text = "밴 리스트";
-                    Label_CommandKR.Text = "ㅈㅁ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "밴리스트에 저장된 IP 및 ID를 방에 접속된 인원의\r\n IP 및 ID와 매칭하여 조건에 맞을 경우 출력합니다.\r\n\r\nID 및 IP의 일부를 입력해주세요. \r\n\r\n1.2를 입력할 경우 1.2.3.4 IP를 검색합니다.\r\n1.2.3.4를 입력할 경우 무조건 같은 IP를 검색합니다.";
-                    break;
-                case "va":
-                    Label_CommandTitle.Text = "IP 매칭";
-                    Label_CommandKR.Text = "ㅍㅁ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "방에 접속된 인원의 IP 및 ID를 출력합니다.";
-                    break;
-                case "max":
-                    Label_CommandTitle.Text = "방 유저 카운트 알람(MAX)";
-                    Label_CommandKR.Text = "ㅡㅁㅌ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "방의 유저 설정된 수 이상이되면 알립니다.\r\n\r\n 한번더 !max 명령어를 입력하면 중단합니다.";
-                    break;
-                case "min":
-                    Label_CommandTitle.Text = "방 유저 카운트 알람(MIN)";
-                    Label_CommandKR.Text = "ㅡㅑㅜ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "방의 유저 설정된 수 이하가되면 알립니다.\r\n\r\n 한번더 !min 명령어를 입력하면 중단합니다.";
-                    break;
-                case "as":
-                    Label_CommandTitle.Text = "자동시작";
-                    Label_CommandKR.Text = "ㅁㄴ";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "지정 이상의 인원이되면 10초 후 자동으로 시작합니다.\r\n\r\n 한번더 !as 명령어를 입력하면 중단합니다.\r\n이미 10초 카운트다운을 하고있다면 중단이 불가능합니다.";
-                    break;
-                case "exit":
-                    Label_CommandTitle.Text = "워크래프트 종료";
-                    Label_CommandKR.Text = "종료";
-                    Label_ParameterValue.Text = "없음";
-                    TB_CommandDescription.Text = "워크래프트를 종료합니다.";
-                    break;
-                default:
-                    return;
-            }
-            Label_CommandEN.Text = value;
-        }
 
-
+        #region [    BanList Tab Setting    ]
         private void Banlistload()
         {
             List<BanlistModel> list = SaveBanlistUsers.Load();
             if (list == null)
-            {
                 return;
-            }
-            banlistview.Items.Clear();
-            Memory.BanList.Clear();
+
+            banlistview.BeginUpdate();
             try
             {
-                banlistview.BeginUpdate();
+                banlistview.Items.Clear();
                 foreach (BanlistModel banlistModel in list)
                 {
                     string[] row = { banlistModel.ID, banlistModel.IP, banlistModel.Reason };
                     ListViewItem newitem = new ListViewItem(row) { Tag = banlistModel };
                     banlistview.Items.Add(newitem);
-                    Memory.BanList.Add(banlistModel);
                 }
             }
             finally
             {
                 banlistview.EndUpdate();
             }
+            Memory.BanList.ReplaceAll(list);
         }
 
         private void AddSave(BanlistModel data)
         {
-            List<BanlistModel> list = new List<BanlistModel>();
-            foreach (object obj in banlistview.Items)
-            {
-                ListViewItem listViewItem = (ListViewItem)obj;
+            List<BanlistModel> list = new List<BanlistModel>(banlistview.Items.Count + 1);
+            foreach (ListViewItem listViewItem in banlistview.Items)
                 list.Add((BanlistModel)listViewItem.Tag);
-            }
             list.Add(data);
             SaveBanlistUsers.Save(list);
             Banlistload();
@@ -1797,23 +1997,68 @@ namespace Cirnix.Forms
 
         private void DelSave(BanlistModel data)
         {
-            List<BanlistModel> list = new List<BanlistModel>();
-            foreach (object obj in banlistview.Items)
-            {
-                ListViewItem listViewItem = (ListViewItem)obj;
+            List<BanlistModel> list = new List<BanlistModel>(banlistview.Items.Count);
+            foreach (ListViewItem listViewItem in banlistview.Items)
                 list.Add((BanlistModel)listViewItem.Tag);
-            }
             list.Remove(data);
             SaveBanlistUsers.Save(list);
             Banlistload();
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            BanlistModel banlistModel = new BanlistModel
+            {
+                ID = IdTextBox.Text,
+                IP = IPTextBox.Text,
+                Reason = ReasonTextBox.Text
+            };
+            IdTextBox.Text = string.Empty;
+            IPTextBox.Text = string.Empty;
+            ReasonTextBox.Text = string.Empty;
+            AddSave(banlistModel);
+        }
+
+        private void button2_Click(object sender, EventArgs e)
+        {
+            if (banlistview.SelectedItems.Count <= 0) return;
+            DelSave((BanlistModel)banlistview.SelectedItems[0].Tag);
+        }
+        #endregion
+
+        #region [    Command Tab Setting    ]
+        private void CommandListBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            RenderSelectedCommandDoc();
+        }
+
+        private void RenderSelectedCommandDoc()
+        {
+            CommandDocItem item = CommandListBox.SelectedItem as CommandDocItem;
+            if (item == null)
+            {
+                Label_CommandTitle.Text = string.Empty;
+                Label_CommandEN.Text = string.Empty;
+                Label_CommandKR.Text = string.Empty;
+                Label_ParameterValue.Text = string.Empty;
+                TB_CommandDescription.Text = string.Empty;
+                return;
+            }
+
+            Label_CommandTitle.Text = T($"Option.Cmd.{item.ResourceIndex}.Title");
+            Label_CommandEN.Text = item.Id;
+            Label_CommandKR.Text = item.AliasKr;
+            Label_ParameterValue.Text = item.FormatParameter();
+            TB_CommandDescription.Text = T($"Option.Cmd.{item.ResourceIndex}.Desc");
         }
 
         private async void BTN_HotKeyDebug_Click(object sender, EventArgs e)
         {
             KeyboardHooker.HookEnd();
             await Task.Delay(1);
+            if (IsDisposed) return;
             KeyboardHooker.HookStart();
-            MetroDialog.OK("후킹 재설정 완료", "단축키 후킹 상태를 재설정하였습니다.");
+            MetroDialog.OK(T("Option.Cmd.DebugDoneTitle"), T("Option.Cmd.DebugDoneMsg"));
         }
 
         private void Toggle_AutoFrequency_CheckedChanged(object sender, EventArgs e)
@@ -1823,89 +2068,74 @@ namespace Cirnix.Forms
             Number_ChatFrequency.Enabled = BTN_DetectFrequency.Enabled = !Toggle_AutoFrequency.Checked;
         }
 
-        private void button1_Click(object sender, EventArgs e)
-        {
-            BanlistModel banlistModel = new BanlistModel();
-            banlistModel.ID = IdTextBox.Text;
-            banlistModel.IP = IPTextBox.Text;
-            banlistModel.Reason = ReasonTextBox.Text;
-            IdTextBox.Text = "";
-            IPTextBox.Text = "";
-            ReasonTextBox.Text = "";
-            this.AddSave(banlistModel);
-            Banlistload();
-        }
-
-        private void button2_Click(object sender, EventArgs e)
-        {
-            if (banlistview.SelectedItems.Count <= 0) return;
-            this.DelSave((BanlistModel)this.banlistview.SelectedItems[0].Tag);
-        }
-
         private void Number_ChatFrequency_ValueChanged(object sender, EventArgs e)
         {
             if (IsUpdating) return;
             Settings.ChatFrequency = Convert.ToInt32(Number_ChatFrequency.Value) - 1;
         }
+
         private async void BTN_DetectFrequency_Click(object sender, EventArgs e)
         {
             await Memory.Message.DetectChatFrequency();
+            if (IsDisposed) return;
+            bool prevUpdating = IsUpdating;
             IsUpdating = true;
-            Number_ChatFrequency.Value = Settings.ChatFrequency + 1;
-            IsUpdating = false;
+            try
+            {
+                Number_ChatFrequency.Value = ClampNumeric(Number_ChatFrequency, Settings.ChatFrequency + 1);
+            }
+            finally
+            {
+                IsUpdating = prevUpdating;
+            }
         }
+        #endregion
+
+        #region [    Help Tab Setting    ]
         private void RB_Help_CheckedChanged(object sender, EventArgs e)
         {
-            if (RB_Help1.Checked)
+            RadioButton rb = sender as RadioButton;
+            if (rb == null || !rb.Checked) return;
+            RenderActiveHelpText();
+        }
+
+        private void RenderActiveHelpText()
+        {
+            for (int i = 0; i < _helpButtons.Length; i++)
             {
-                TB_Help.Text = "호스트 플레이어가 설정시에 효과를 보는 설정입니다.\r\n\r\n반응 지연시간: 플레이어가 어떠한 행동을 했을 경우에 발생하는 지연시간을 의미합니다. 지연시간이 낮으면 낮을수록 반응속도가 빨라지는 효과가 있습니다.\r\n\r\n시작 대기시간: 게임 시작을 누를시에 발생하는 대기시간을 의미합니다. 대기시간은 사용자가 원하는대로 설정할 수 있으나, 트롤링 방지를 위하여 7초 이상의 시간은 설정할 수 없습니다.\r\n\r\n위 항목은 프로그램 내에 저장되며, 매번 딜 체크를 해줘야 하는 타 프로그램과 달리, 한번 수치를 지정하면, 그 이후는 자동으로 워크래프트에 지속적으로 적용이 됩니다.";
-                return;
+                if (_helpButtons[i].Checked)
+                {
+                    TB_Help.Text = T($"Option.Help.{i + 1}.Text");
+                    return;
+                }
             }
-            if (RB_Help2.Checked)
-            {
-                TB_Help.Text = "메모리 최적화는 운영체제에서 워크래프트에 할당된 메모리를 해제합니다.\r\n\r\n이는 일시적으로 해제되는 것이며, 워크래프트에서 필요한 데이터의 경우, 워크래프트상에서 다시 파일을 로드합니다.\r\n\r\n이때, 컴퓨터의 사양이 좋지 않는 플레이어의 경우, 렉 현상이 발생할 가능성이 있으므로, 게임 도중에 사용하는 것은 추천드리지 않습니다.\r\n(컴퓨터 사양이 좋은 플레이어의 경우는 상관 없습니다.)\r\n\r\n워크래프트의 경우, 불특정 다수의 이유로 인해 메모리에 지속적으로 누수가 발생합니다. 이는 1.28.5업데이트 이후 좀 더 자주 발생하며, 이 메모리 누수로 인해 페이탈 에러가 발생하게 됩니다. 이 기능을 이용함으로써 해제되고 있지 않은 누수를 해결하여 워크래프트가 팅기는 현상을 완화할 수 있습니다.";
-                return;
-            }
-            if (RB_Help3.Checked)
-            {
-                TB_Help.Text = "현재 가진 맵을 즉시 분석하여, 치트맵인지 아닌지 확인합니다.\r\n\r\n워크래프트에는 Jass라는 문법을 가진 스크립트가 존재하며, 해당 스크립트를 통해 모든 트리거가 발생합니다. 치트의 경우도 스크립트로 작성이 되며, 해당 기능은 스크립트로 작성된 치트를 검색합니다.\r\n\r\n주 목적은 범용 치트셋을 판독하기 위함이며, 제보에 따라서 추가적인 치트셋의 지원도 고려하고 있습니다.";
-                return;
-            }
-            if (RB_Help4.Checked)
-            {
-                TB_Help.Text = "매 0.2초마다 Warcraft III.exe가 실행되어 있는지를 확인하여 동작합니다.\r\n\r\n1.28.5 업데이트 이후, 간헐적으로 워크래프트 종료시에 프로세스가 완전히 종료되지 않아, 작업 관리자를 통해서 수동으로 종료해야하는 불편함이 있었습니다.\r\n\r\n워크래프트가 최소 10초간 완전히 종료되고 있지 않을경우, 프로그램에서 안내 메세지를 표시하여 종료를 도와줍니다.\r\n\r\n일부 메세지 창이 뜨면 안되는 특정 상황에서 해당 메세지 창이 발생하는 버그가 있습니다.\r\n\r\n한번 '아니오'를 누를 경우, 30분간 해당 메세지가 나타나지 않습니다.";
-                return;
-            }
-            if (RB_Help5.Checked)
-            {
-                TB_Help.Text = "개인 컴퓨터에 저장된 세이브 파일을 폴더별로 저장하고 관리합니다.\r\n\r\n다수의 캐릭터를 키울수 있는 RPG의 특성상, 여러 RPG맵과 여러 캐릭터를 키울 수 있지만, 정작 해당 세이브 파일의 분류는 너무나도 귀찮은 작업입니다. Cirnix는 세이브 파일을 분류할 폴더를 생성할 수 있으며, 세이브 파일 별로 분류에 저장하는 기능을 제공합니다.\r\n\r\n-save 명령어 입력시에, 현재 지정된 RPG맵의 분류 폴더에 현재 시간으로 이름이 지정되며, -save 명령어 뒤에 수식어를 붙일 경우, 파일 이름이 '수식어.txt' 로 변경됩니다.";
-                return;
-            }
-            if (RB_Help6.Checked)
-            {
-                TB_Help.Text = "워크래프트의 리플레이 파일을 자동으로 저장합니다.\r\n단, 이때 한글명칭을 사용할 수 있습니다.\r\n\r\nRPG맵을 플레이하고 인증하기 위해서는 리플레이가 필수적으로 필요합니다. 이를 매번 저장해서, 맞는 세이브 파일을 찾는 것은 여간 귀찮은 일이 아닙니다.\r\n\r\nCirnix는 -save 명령어를 사용하고 나간 게임에 한정하여, 자동으로 리플레이를 현재 시간으로 이름을 지정하며, -save 명령어 뒤에 수식어를 붙일 경우, 파일 이름이 '_수식어.w3g' 로 변경되어 저장됩니다.\r\n\r\n1.28.5 업데이트 이후부터 워크래프트에서 한글 명칭으로 리플레이를 저장하려할 경우, 인코딩이 박살나서 출력되는 문제점이 있습니다만, Cirnix의 리플레이 세이브 기능은 외부 도구를 사용하므로, 한글 명칭을 사용할 수 있는 것이 특징입니다.";
-                return;
-            }
-            if (RB_Help7.Checked)
-            {
-                TB_Help.Text = "스마트키가 켜진 키에 한해서, 키를 입력시에 마우스 지점에 즉시 클릭을 합니다.\r\n\r\n오클릭 방지는 스마트키 동작 시에, 마우스 클릭 후 작동합니다.";
-                return;
-            }
-            if (RB_Help8.Checked)
-            {
-                TB_Help.Text = "인벤토리 단축키를 원하는 키로 변경할 수 있습니다.\r\n\r\n채팅창이 열려 있거나, 워크래프트 창이 메인 화면이 아닐 경우에는 동작하지 않습니다.\r\n\r\n또한, 단축키들은 과도하게 빠른 속도로 연타시에 문제가 발생될 수 있는 점에 유의하시기 바랍니다.";
-                return;
-            }
-            if (RB_Help9.Checked)
-            {
-                TB_Help.Text = "채팅을 입력받고 출력하는 주파수를 조정할 수 있습니다.\r\n\r\n워크래프트는 메모리에 채팅 입력 메세지를 저장한 뒤에 전송합니다.\r\n일반적인 상황에서는 프로그램이 자동적으로 해당 주파수를 검색하여 사용하나, 불특정 상황에서 주파수 검색에 실패하는 경우가 존재합니다.\r\n\r\n이러한 상황에서는 수동으로 주파수를 조정하여 해당 문제를 해결할 수 있습니다.\r\n\r\n자동으로 검색할 여러 알고리즘을 모색해보았으나, 일부 사용자가 지속적으로 발생하는 문제로 인해 추가된 기능이니, 채팅을 쳐도 아무런 반응이 없다고 판단되는 분만 해당 기능을 사용하시기 바랍니다.";
-                return;
-            }
-            if (RB_Help10.Checked)
-            {
-                TB_Help.Text = " - 개발 기간: 2017-07-16 ~ ...\r\n\r\n해당 프로그램은 Cirnix의 오픈소스 프로젝트인 OpenCirnix입니다.\r\nhttps://github.com/BlacklightsC/OpenCirnix\r\n\r\n\r\n---------- 후원 안내 ----------\r\n\r\n농협중앙회 302-0627-1751-31 박성현\r\n카카오뱅크 3333-09-4274361 박성현\r\n투네이션: https://toon.at/donate/637131255322131449\r\n페이팔(해외): https://www.paypal.me/BlacklightsC\r\nPatreon(해외 정기후원): https://www.patreon.com/cirnix";
-                return;
-            }
+        }
+        #endregion
+
+        #region [    Language Tab Setting    ]
+        private void RB_Lang_CheckedChanged(object sender, EventArgs e)
+        {
+            if (IsUpdating) return;
+            RadioButton rb = sender as RadioButton;
+            if (rb == null || !rb.Checked) return;
+
+            string code;
+            if (rb == RB_Lang_zhCN) code = "zh-CN";
+            else if (rb == RB_Lang_koKR) code = "ko-KR";
+            else code = "zh-TW";
+
+            Locale.SetLocale(code, persist: true);
+        }
+
+        private void BTN_LangAuto_Click(object sender, EventArgs e)
+        {
+            Settings.Language = string.Empty;
+            Locale.SetLocale(Locale.DetectSystemLocale(), persist: false);
+        }
+        #endregion
+
+        private void Label_AutoLeftMouseOn_Click(object sender, EventArgs e)
+        {
         }
     }
 }

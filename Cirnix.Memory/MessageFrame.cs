@@ -1,6 +1,5 @@
 ﻿using System;
-
-using CirnoLib;
+using System.Text;
 
 using static Cirnix.Memory.Component;
 
@@ -10,22 +9,46 @@ namespace Cirnix.Memory
     {
         private static readonly byte[] FrameDefSignature = { 0xCE, 0x78, 0xE1, 0x3A, 0xCE };
         private static readonly byte[] AVCSimpleMessageFrameLineSignature = { 0x33, 0x71, 0x6C, 0x0F, 0x33 };
+        private static IntPtr _frameDefNode = IntPtr.Zero;
+        private static IntPtr _messageFrameNode = IntPtr.Zero;
         internal static IntPtr TextArrayDoublePointer = IntPtr.Zero;
         internal static IntPtr TextArrayPointer = IntPtr.Zero;
 
+        static MessageFrame()
+        {
+            WarcraftReset += () =>
+            {
+                _frameDefNode = IntPtr.Zero;
+                _messageFrameNode = IntPtr.Zero;
+                TextArrayDoublePointer = IntPtr.Zero;
+                TextArrayPointer = IntPtr.Zero;
+            };
+        }
+
         private static bool GetFrameDefOffset()
         {
-            if (StormDllOffset == IntPtr.Zero) return false;
-            TextArrayDoublePointer = FollowPointer(StormDllOffset + 0x58368, FrameDefSignature);
-            if (TextArrayDoublePointer != IntPtr.Zero)
+            if (StormDllOffset == IntPtr.Zero)
             {
-                TextArrayPointer = FollowPointer(TextArrayDoublePointer += 0x4B4);
-                if (TextArrayPointer == IntPtr.Zero)
+                _frameDefNode = IntPtr.Zero;
+                TextArrayDoublePointer = IntPtr.Zero;
+                TextArrayPointer = IntPtr.Zero;
+                return false;
+            }
+            if (TryResolveCachedNode(ref _frameDefNode, StormDllOffset + 0x58368, FrameDefSignature))
+            {
+                IntPtr doublePtr = _frameDefNode + 0x4B4;
+                IntPtr arrayPtr = FollowPointer(doublePtr);
+                if (arrayPtr == IntPtr.Zero)
                 {
-                    TextArrayPointer = FollowPointer(TextArrayDoublePointer -= 0x240);
-                    if (TextArrayPointer != IntPtr.Zero) return true;
+                    doublePtr -= 0x240;
+                    arrayPtr = FollowPointer(doublePtr);
                 }
-                else return true;
+                if (arrayPtr != IntPtr.Zero)
+                {
+                    TextArrayDoublePointer = doublePtr;
+                    TextArrayPointer = arrayPtr;
+                    return true;
+                }
             }
             TextArrayDoublePointer = IntPtr.Zero;
             TextArrayPointer = IntPtr.Zero;
@@ -34,43 +57,60 @@ namespace Cirnix.Memory
 
         private static bool GetMessageFrameOffset()
         {
-            if (StormDllOffset == IntPtr.Zero) return false;
-            TextArrayPointer = FollowPointer(StormDllOffset + 0x580FC, AVCSimpleMessageFrameLineSignature);
-            if (TextArrayPointer != IntPtr.Zero)
+            if (StormDllOffset == IntPtr.Zero)
             {
-                TextArrayPointer += 0xF8;
+                _messageFrameNode = IntPtr.Zero;
+                TextArrayPointer = IntPtr.Zero;
+                return false;
+            }
+            if (TryResolveCachedNode(ref _messageFrameNode, StormDllOffset + 0x580FC, AVCSimpleMessageFrameLineSignature))
+            {
+                TextArrayPointer = _messageFrameNode + 0xF8;
                 return true;
             }
-            else return false;
+            TextArrayPointer = IntPtr.Zero;
+            return false;
         }
 
         public static string GetLastLobbyChat()
         {
             if (!GetFrameDefOffset()) return null;
-            if (!DirectBring(TextArrayDoublePointer - 4, 4, out byte[] buffer)) return null;
-            int index = buffer.ToInt32() - 1;
+            if (!TryReadInt32(TextArrayDoublePointer - 4, out int rawIndex)) return null;
+            int index = rawIndex - 1;
             if (index == 0x7F)
             {
-                if (!DirectBring(TextArrayDoublePointer + 8, 4, out buffer)) return null;
-                index = buffer.ToInt32() - 1;
+                if (!TryReadInt32(TextArrayDoublePointer + 8, out rawIndex)) return null;
+                index = rawIndex - 1;
             }
-            else if (index == -1) return null;
-            IntPtr TextOffset = FollowPointer(TextArrayPointer + (index * 4));
-            if (TextOffset == IntPtr.Zero) return null;
-            if (!DirectBring(TextOffset - 8, 2, out buffer)) return null;
-            if (!DirectBring(TextOffset, buffer.ToInt16() - 9, out buffer)) return null;
-            return buffer.GetString().TrimEnd('\0');
+            else if (index == -1)
+            {
+                return null;
+            }
+            if (index < 0 || index > 0x100) return null;
+
+            IntPtr textOffset = FollowPointer(TextArrayPointer + (index * 4));
+            if (textOffset == IntPtr.Zero) return null;
+            if (!TryReadInt16(textOffset - 8, out short rawLen)) return null;
+            int len = rawLen - 9;
+            if (len <= 0 || len > MaxReadLength) return null;
+
+            byte[] buffer = new byte[len];
+            if (!TryReadBytes(textOffset, buffer, len)) return null;
+            return DecodeNullTerminatedUtf8(buffer, 0, len);
         }
 
         public static string GetLastInGameChat()
         {
             if (!GetMessageFrameOffset()) return null;
-            IntPtr TextPointer = FollowPointer(TextArrayPointer);
-            if (TextPointer == IntPtr.Zero
-            || (TextPointer = FollowPointer(TextPointer + 0xA4)) == IntPtr.Zero
-            || !DirectBring(TextPointer, 0xA0, out byte[] buffer))
-                return null;
-            return buffer.GetString().TrimEnd('\0');
+            IntPtr textPointer = FollowPointer(TextArrayPointer);
+            if (textPointer == IntPtr.Zero) return null;
+            textPointer = FollowPointer(textPointer + 0xA4);
+            if (textPointer == IntPtr.Zero) return null;
+
+            const int maxLen = 0xA0;
+            byte[] buffer = new byte[maxLen];
+            if (!TryReadBytes(textPointer, buffer, maxLen)) return null;
+            return DecodeNullTerminatedUtf8(buffer, 0, maxLen);
         }
 
         public static string GetLastChat()
@@ -79,6 +119,15 @@ namespace Cirnix.Memory
                 return GetLastInGameChat();
             else
                 return GetLastLobbyChat();
+        }
+
+        private static string DecodeNullTerminatedUtf8(byte[] buffer, int offset, int maxLength)
+        {
+            int len = 0;
+            while (len < maxLength && buffer[offset + len] != 0)
+                len++;
+            if (len == 0) return string.Empty;
+            return Encoding.UTF8.GetString(buffer, offset, len);
         }
     }
 }

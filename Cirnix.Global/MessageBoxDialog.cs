@@ -1,6 +1,6 @@
-﻿using System.Drawing;
+﻿using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
-using System.Collections.Generic;
 
 namespace Cirnix.Global
 {
@@ -8,12 +8,13 @@ namespace Cirnix.Global
     {
         internal List<Button> Buttons;
         internal int Result = -1;
+
         internal MessageBoxDialog(string Title, int ButtonCount)
         {
             Init(Title, ButtonCount);
 
             foreach (var item in Buttons)
-                item.Location.Offset(0, -25);
+                item.Location = new Point(item.Location.X, item.Location.Y - 25);
             Size = new Size(Size.Width, Size.Height - 25);
         }
 
@@ -22,10 +23,10 @@ namespace Cirnix.Global
             Init(Title, ButtonCount);
             Label_Message.Visible = true;
             Label_Message.Text = Message;
-            Size LabelSize = Label_Message.Size;
-            int FixWidth = LabelSize.Width > Size.Width - 20 ? LabelSize.Width + 20 : Size.Width;
-            int FixHeight = LabelSize.Height > Size.Height - 75 ? LabelSize.Height + 75 : Size.Height;
-            Size = new Size(FixWidth, FixHeight);
+            Size labelSize = Label_Message.Size;
+            int fixWidth = labelSize.Width > Size.Width - 20 ? labelSize.Width + 20 : Size.Width;
+            int fixHeight = labelSize.Height > Size.Height - 75 ? labelSize.Height + 75 : Size.Height;
+            Size = new Size(fixWidth, fixHeight);
         }
 
         private void Init(string Title, int ButtonCount)
@@ -82,8 +83,8 @@ namespace Cirnix.Global
         {
             using (var dialog = new MessageBoxDialog(Title, Message, 2))
             {
-                dialog.Buttons[0].Text = "네";
-                dialog.Buttons[1].Text = "아니오";
+                dialog.Buttons[0].Text = Locale.T("Common.Yes");
+                dialog.Buttons[1].Text = Locale.T("Common.No");
                 dialog.ShowDialog();
                 return dialog.Result == 0;
             }
@@ -93,7 +94,7 @@ namespace Cirnix.Global
         {
             using (var dialog = new MessageBoxDialog(Title, Message, 1))
             {
-                dialog.Buttons[0].Text = "확인";
+                dialog.Buttons[0].Text = Locale.T("Common.OK");
                 dialog.ShowDialog();
             }
         }

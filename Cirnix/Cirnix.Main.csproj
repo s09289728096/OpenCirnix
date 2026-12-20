@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -41,6 +41,7 @@
     <CodeAnalysisRuleSet>MixedRecommendedRules.ruleset</CodeAnalysisRuleSet>
     <RunCodeAnalysis>false</RunCodeAnalysis>
     <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>7.3</LangVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
     <OutputPath>..\Released\</OutputPath>
@@ -53,15 +54,11 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <RunCodeAnalysis>false</RunCodeAnalysis>
     <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>7.3</LangVersion>
     <DocumentationFile>
     </DocumentationFile>
     <UseVSHostingProcess>true</UseVSHostingProcess>
     <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
-    <PostBuildEvent>DEL /F $(OutDir)*.xml
-DEL /F $(OutDir)*.pdb
-DEL /F $(OutDir)*.dll
-DEL /F $(OutDir)*.config
-COPY /Y Cirnix.exe CirnixBeta.exe</PostBuildEvent>
   </PropertyGroup>
   <PropertyGroup>
     <TargetZone>LocalIntranet</TargetZone>
@@ -107,6 +104,10 @@ COPY /Y Cirnix.exe CirnixBeta.exe</PostBuildEvent>
       <Project>{19807330-9ba4-4980-a242-cf92bd939404}</Project>
       <Name>Cirnix.Forms</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Cirnix.Global\Cirnix.Global.csproj">
+      <Project>{3428be9f-46b3-478b-a8c5-3779b2ec68dd}</Project>
+      <Name>Cirnix.Global</Name>
+    </ProjectReference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Costura.Fody">
@@ -121,10 +122,10 @@ COPY /Y Cirnix.exe CirnixBeta.exe</PostBuildEvent>
   <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
-    <PostBuildEvent>DEL /F $(OutDir)*.xml
-DEL /F $(OutDir)*.pdb
-DEL /F $(OutDir)*.dll
-DEL /F $(OutDir)*.config</PostBuildEvent>
+    <PostBuildEvent>if exist "$(OutDir)*.xml" del /f /q "$(OutDir)*.xml"
+if exist "$(OutDir)*.pdb" del /f /q "$(OutDir)*.pdb"
+if exist "$(OutDir)*.dll" del /f /q "$(OutDir)*.dll"
+if exist "$(OutDir)*.config" del /f /q "$(OutDir)*.config"</PostBuildEvent>
   </PropertyGroup>
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
        Other similar extension points exist, see Microsoft.Common.targets.

@@ -1,28 +1,25 @@
 ﻿using Cirnix.Global;
-using Cirnix.ServerStatus;
-
+using Cirnix.Global.Localization;
+using Cirnix.Global.ServerStatus;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
 
-using static Cirnix.ServerStatus.StatusWebDataBase;
-
 namespace Cirnix.Forms.ServerStatus
 {
-    internal partial class RoomListStatistics : DraggableLabelForm
+    internal partial class RoomListStatistics : DraggableLabelForm, ILocalizable
     {
-        private static readonly Font defFont = new Font("맑은 고딕", 8F);
+        private static readonly Font DefaultChartFont = new Font("Malgun Gothic", 8F);
         private const int MaxElement = 18;
-        private DataPointCollection DPC;
-        internal List<RoomInformation.Field> infoList = null;
-        private StatusInformation statusInfo = null;
-        private bool closed = false;
-        private System.Timers.Timer RefreshTimer;
 
-        internal RoomListStatistics(List<RoomInformation.Field> infoList)
+        private readonly DataPointCollection _points;
+        private readonly ToolTip _toolTip = new ToolTip();
+        private RoomListSnapshot _currentSnapshot;
+        private bool _eventsDetached;
+
+        internal RoomListStatistics()
         {
             InitializeComponent();
             Icon = Global.Properties.Resources.CirnixIcon;
@@ -32,163 +29,329 @@ namespace Cirnix.Forms.ServerStatus
             StatisticsChart.MouseDown += new MouseEventHandler(Label_Title_MouseDown);
             StatisticsChart.MouseMove += new MouseEventHandler(Label_Title_MouseMove);
             StatisticsChart.MouseUp += new MouseEventHandler(Label_Title_MouseUp);
-            DPC = StatisticsChart.Series[0].Points;
-            this.infoList = infoList;
-            Responsed += item => Invoke(new GetDataEventHandler(RoomStatisticsResponse), item);
+            _points = StatisticsChart.Series[0].Points;
+            _currentSnapshot = RoomListService.LatestSnapshot;
 
-            GetServerStatusAsync();
-            RefreshTimer = new System.Timers.Timer(3000);
-            RefreshTimer.Elapsed += (sender, e) => GetServerStatusAsync();
-            RefreshTimer.Start();
+            Locale.LanguageChanged += OnLanguageChanged;
+            RoomListService.SnapshotUpdated += OnSnapshotUpdated;
+
+            ApplyLocale();
         }
-        
-        private bool IsMapStandard {
-            get => RB_Map.Checked;
-            set {
-                RB_Map.Checked = value;
-                RB_Player.Checked = !value;
-            }
-        }
-        private void RoomStatisticsResponse(StatusInformation i)
+
+        private bool IsMapStandard => RB_Map.Checked;
+
+        public void ApplyLocale()
         {
-            if (closed) return;
-            statusInfo = i;
-            RoomStatistics();
+            string title = Locale.T("RoomStats.Title");
+            Text = title;
+            Label_Title.Text = title;
+            groupBox1.Text = Locale.T("RoomStats.GroupCriteria");
+            RB_Map.Text = Locale.T("RoomStats.RadioMap");
+            RB_Player.Text = Locale.T("RoomStats.RadioPlayer");
+            CB_IgnoreVersion.Text = Locale.T("RoomStats.CBIgnoreVersion");
+            CB_DisplayAll.Text = Locale.T("RoomStats.CBDisplayAll");
+            label1.Text = Locale.T("RoomStats.LabelOpenRooms");
+            label2.Text = Locale.T("RoomStats.LabelPlayerCount");
+            label4.Text = Locale.T("RoomStats.LabelOnlineUsers");
+
+            RenderStatistics();
         }
+
+        private void RoomListStatistics_Shown(object sender, EventArgs e)
+        {
+            _currentSnapshot = RoomListService.LatestSnapshot;
+            RenderStatistics();
+        }
+
+        private void OnLanguageChanged()
+        {
+            RunOnUiThread(ApplyLocale);
+        }
+
+        private void OnSnapshotUpdated(RoomListSnapshot snapshot, RoomListDiff diff)
+        {
+            RunOnUiThread(() =>
+            {
+                _currentSnapshot = snapshot;
+                RenderStatistics();
+            });
+        }
+
+        private void RunOnUiThread(Action action)
+        {
+            if (IsDisposed || Disposing || !IsHandleCreated)
+                return;
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (IsDisposed || Disposing)
+                        return;
+                    action();
+                }));
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
+
+        private void DetachEvents()
+        {
+            if (_eventsDetached)
+                return;
+            _eventsDetached = true;
+            Locale.LanguageChanged -= OnLanguageChanged;
+            RoomListService.SnapshotUpdated -= OnSnapshotUpdated;
+        }
+
         private void RoomStatisticsRefresh(object sender, EventArgs e)
         {
-            RoomStatistics();
+            RenderStatistics();
         }
-        private void RoomStatistics()
+
+        private void RenderStatistics()
         {
+            _points.Clear();
+
+            RoomListSnapshot snapshot = _currentSnapshot;
+            if (snapshot == null || snapshot.Rooms == null || snapshot.Rooms.Count == 0)
+            {
+                Label_TotalRoom.Text = "0";
+                Label_Players.Text = "0";
+                Label_TotalPlayers.Text = snapshot != null && snapshot.TotalOnlineUsers.HasValue
+                    ? snapshot.TotalOnlineUsers.Value.ToString()
+                    : Locale.T("RoomStats.Unknown");
+                _toolTip.SetToolTip(Label_TotalPlayers, BuildSummaryTooltip(snapshot, 0, 0));
+                return;
+            }
+
+            List<RoomEntry> deduplicatedRooms = DeduplicateRooms(snapshot.Rooms);
             List<MapStat> stat = new List<MapStat>();
-            int TotalPlayer = 0;
-            DPC.Clear();
-            foreach (var item in infoList)
+            Dictionary<string, MapStat> statByKey = new Dictionary<string, MapStat>(StringComparer.OrdinalIgnoreCase);
+
+            int totalPlayers = 0;
+            int totalRooms = deduplicatedRooms.Count;
+            string unknownLabel = Locale.T("RoomStats.Unknown");
+
+            for (int i = 0; i < deduplicatedRooms.Count; i++)
             {
-                int players = 0;
-                if (item.player0 != null) players++;
-                if (item.player1 != null) players++;
-                if (item.player2 != null) players++;
-                if (item.player3 != null) players++;
-                if (item.player4 != null) players++;
-                if (item.player5 != null) players++;
-                if (item.player6 != null) players++;
-                if (item.player7 != null) players++;
-                if (item.player8 != null) players++;
-                if (item.player9 != null) players++;
-                if (item.player10 != null) players++;
-                if (item.player11 != null) players++;
-                TotalPlayer += players;
-                for (int i = 0; i < stat.Count; i++)
+                RoomEntry room = deduplicatedRooms[i];
+                int players = room.CurrentPlayers;
+                totalPlayers += players;
+
+                string rawMapName = string.IsNullOrWhiteSpace(room.MapFileName)
+                    ? string.Empty
+                    : room.MapFileName.Trim();
+                bool isUnknownMap = rawMapName.Length == 0;
+                string groupKey = isUnknownMap ? "\0__UNKNOWN__" : rawMapName;
+                string displayName = isUnknownMap ? unknownLabel : RoomEntry.StripExtension(rawMapName);
+
+                int increment = IsMapStandard ? 1 : players;
+                if (statByKey.TryGetValue(groupKey, out MapStat existing))
                 {
-                    if (!item.mapname.Equals(stat[i].name, StringComparison.OrdinalIgnoreCase)) continue;
-                    stat[i].count += IsMapStandard ? 1 : players;
-                    goto foreachContinue;
+                    existing.Count += increment;
                 }
-                stat.Add(new MapStat(item.mapname, IsMapStandard ? 1 : players));
-            foreachContinue:;
-            }
-            stat.Sort((A, B) =>
-            {
-                if (A.count > B.count) return -1;
-                else if (A.count < B.count) return 1;
-                return 0;
-            });
-            if (CB_IgnoreVersion.Checked)
-            {
-                for (int i = 0; i < stat.Count; i++)
+                else
                 {
-                    int length = 5;
-                    string first = Path.GetFileNameWithoutExtension(stat[i].name);
-                    if (first.Length > 2 && first[first.Length - 2] == '~') first = first.Substring(0, first.Length - 2);
-                    first = first.Substring(0, first.Length >= length ? length : (length = first.Length));
-                    for (int j = i + 1; j < stat.Count;)
-                    {
-                        string second = Path.GetFileNameWithoutExtension(stat[j].name);
-                        if (second.Length > 2 && second[second.Length - 2] == '~') second = second.Substring(0, second.Length - 2);
-                        if (second.Length < length)
-                        {
-                            j++;
-                            continue;
-                        }
-                        if (first.Equals(second.Substring(0, length), StringComparison.OrdinalIgnoreCase))
-                        {
-                            stat[i].count += stat[j].count;
-                            stat.RemoveAt(j);
-                            continue;
-                        }
-                        j++;
-                    }
-                }
-                stat.Sort((A, B) =>
-                {
-                    if (A.count > B.count) return -1;
-                    else if (A.count < B.count) return 1;
-                    return 0;
-                });
-            }
-            int otherCount = 0;
-            while (stat.Count > MaxElement)
-            {
-                otherCount += stat[MaxElement].count;
-                stat.RemoveAt(MaxElement);
-            }          
-            if(CB_DisplayAll.Checked)
-            {
-                if (otherCount > 0)
-                {
-                    stat.RemoveAt(MaxElement - 1);
-                    stat.Add(new MapStat("그 외의 맵", otherCount));
-                }
-                if (!IsMapStandard)
-                {
-                    stat.RemoveAt(MaxElement - (otherCount > 0 ? 2 : 1));
-                    stat.Add(new MapStat("채널", statusInfo.users - TotalPlayer));
+                    MapStat added = new MapStat(displayName, increment, isSynthetic: isUnknownMap);
+                    statByKey[groupKey] = added;
+                    stat.Add(added);
                 }
             }
 
-            int Rank = 0, RealRank = 0, PreValue = 0;
-            
-            foreach (var item in stat)
+            if (CB_IgnoreVersion.Checked)
             {
-                DataPoint DP = new DataPoint();
-                DP.SetValueY(item.count);
-                RealRank++;
-                if (PreValue != item.count)
-                {
-                    PreValue = item.count;
-                    Rank = RealRank;
-                }
-                DP.LegendText = $"{Rank}. {Path.GetFileNameWithoutExtension(item.name)} ({(double)item.count / (IsMapStandard ? infoList.Count : CB_DisplayAll.Checked ? statusInfo.users : TotalPlayer) * 100:0.##}%)";
-                DP.Font = defFont;
-                DP.IsValueShownAsLabel = true;
-                DPC.Add(DP);
+                MergeByVersionPrefix(stat);
             }
-            Label_Players.Text = TotalPlayer.ToString();
-            Label_TotalRoom.Text = infoList.Count.ToString();
-            Label_TotalPlayers.Text = statusInfo.users.ToString();
+
+            stat.Sort((a, b) => b.Count.CompareTo(a.Count));
+
+            int? onlineUsers = snapshot.TotalOnlineUsers;
+            bool addChannel = CB_DisplayAll.Checked
+                && !IsMapStandard
+                && onlineUsers.HasValue
+                && onlineUsers.Value > totalPlayers;
+
+            int reservedSlots = addChannel ? 1 : 0;
+            int maxMapSlots = MaxElement - reservedSlots;
+            int otherCount = 0;
+
+            if (stat.Count > maxMapSlots)
+            {
+                int keepCount = Math.Max(0, maxMapSlots - 1);
+                for (int i = keepCount; i < stat.Count; i++)
+                    otherCount += stat[i].Count;
+                stat.RemoveRange(keepCount, stat.Count - keepCount);
+            }
+
+            if (otherCount > 0)
+            {
+                stat.Add(new MapStat(Locale.T("RoomStats.OtherMaps"), otherCount, isSynthetic: true));
+            }
+
+            if (addChannel)
+            {
+                stat.Add(new MapStat(Locale.T("RoomStats.Channel"), onlineUsers.Value - totalPlayers, isSynthetic: true));
+            }
+
+            int denominator = IsMapStandard
+                ? totalRooms
+                : (addChannel ? onlineUsers.Value : totalPlayers);
+
+            int rank = 0;
+            int realRank = 0;
+            int prevValue = -1;
+
+            for (int i = 0; i < stat.Count; i++)
+            {
+                MapStat item = stat[i];
+                if (item.Count <= 0)
+                    continue;
+
+                DataPoint dp = new DataPoint();
+                dp.SetValueY(item.Count);
+                realRank++;
+                if (prevValue != item.Count)
+                {
+                    prevValue = item.Count;
+                    rank = realRank;
+                }
+
+                double pct = denominator > 0 ? ((double)item.Count / denominator) * 100.0 : 0.0;
+                dp.LegendText = $"{rank}. {item.DisplayName} ({pct:0.##}%)";
+                dp.Font = DefaultChartFont;
+                dp.IsValueShownAsLabel = true;
+                _points.Add(dp);
+            }
+
+            Label_Players.Text = totalPlayers.ToString();
+            Label_TotalRoom.Text = totalRooms.ToString();
+            Label_TotalPlayers.Text = onlineUsers.HasValue
+                ? onlineUsers.Value.ToString()
+                : Locale.T("RoomStats.Unknown");
+            _toolTip.SetToolTip(Label_TotalPlayers, BuildSummaryTooltip(snapshot, totalRooms, totalPlayers));
+        }
+
+        private static List<RoomEntry> DeduplicateRooms(IReadOnlyList<RoomEntry> rooms)
+        {
+            List<RoomEntry> result = new List<RoomEntry>(rooms.Count);
+            HashSet<string> botRoomNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Include all Bot rooms first (they carry full map names and rosters).
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                RoomEntry room = rooms[i];
+                if (room == null || room.Source != RoomSource.Bot)
+                    continue;
+
+                result.Add(room);
+                string trimmedName = room.Name != null ? room.Name.Trim() : string.Empty;
+                if (trimmedName.Length > 0)
+                    botRoomNames.Add(trimmedName);
+            }
+
+            // Include PvPGN rooms only if they do not duplicate an existing Bot room by name.
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                RoomEntry room = rooms[i];
+                if (room == null || room.Source != RoomSource.Pvpgn)
+                    continue;
+
+                string trimmedName = room.Name != null ? room.Name.Trim() : string.Empty;
+                if (trimmedName.Length > 0 && botRoomNames.Contains(trimmedName))
+                    continue;
+
+                result.Add(room);
+            }
+
+            return result;
+        }
+
+        private static void MergeByVersionPrefix(List<MapStat> stat)
+        {
+            stat.Sort((a, b) => b.Count.CompareTo(a.Count));
+
+            for (int i = 0; i < stat.Count; i++)
+            {
+                if (stat[i].IsSynthetic)
+                    continue;
+
+                string first = NormalizeVersionPrefix(stat[i].DisplayName, 5);
+                if (first.Length == 0)
+                    continue;
+
+                for (int j = i + 1; j < stat.Count;)
+                {
+                    if (stat[j].IsSynthetic)
+                    {
+                        j++;
+                        continue;
+                    }
+
+                    string second = stat[j].DisplayName ?? string.Empty;
+                    if (second.Length > 2 && second[second.Length - 2] == '~')
+                        second = second.Substring(0, second.Length - 2);
+
+                    if (second.Length >= first.Length
+                        && first.Equals(second.Substring(0, first.Length), StringComparison.OrdinalIgnoreCase))
+                    {
+                        stat[i].Count += stat[j].Count;
+                        stat.RemoveAt(j);
+                        continue;
+                    }
+                    j++;
+                }
+            }
+        }
+
+        private static string NormalizeVersionPrefix(string name, int maxLength)
+        {
+            if (string.IsNullOrEmpty(name))
+                return string.Empty;
+
+            string trimmed = name.Trim();
+            if (trimmed.Length > 2 && trimmed[trimmed.Length - 2] == '~')
+                trimmed = trimmed.Substring(0, trimmed.Length - 2);
+
+            return trimmed.Length > maxLength ? trimmed.Substring(0, maxLength) : trimmed;
+        }
+
+        private static string BuildSummaryTooltip(RoomListSnapshot snapshot, int totalRooms, int totalPlayers)
+        {
+            if (snapshot == null)
+                return Locale.T("RoomStats.Unknown");
+
+            int activeBots = 0;
+            int totalBots = snapshot.Bots != null ? snapshot.Bots.Count : 0;
+            for (int i = 0; i < totalBots; i++)
+            {
+                if (snapshot.Bots[i] != null && snapshot.Bots[i].IsOnline)
+                    activeBots++;
+            }
+
+            string botSummary = totalBots > 0
+                ? $"{Locale.T("RoomList.SourceBot")}: {activeBots}/{totalBots}"
+                : Locale.T("RoomList.SourceBot") + ": 0";
+            string trackedSummary = $"{Locale.T("RoomStats.LabelOpenRooms")} {totalRooms}, {Locale.T("RoomStats.LabelPlayerCount")} {totalPlayers}";
+            return $"{botSummary}\n{trackedSummary}";
         }
 
         private void RoomListStatistics_FormClosing(object sender, FormClosingEventArgs e)
         {
-            using (RefreshTimer)
-            {
-                RefreshTimer.Stop();
-            }
-            closed = true;
-            RemoveEventHandler();
+            DetachEvents();
         }
-    }
 
-    internal sealed class MapStat
-    {
-        internal string name { get; set; }
-        internal int count { get; set; }
-        internal MapStat(string name, int count = 1)
+        private sealed class MapStat
         {
-            this.name = name;
-            this.count = count;
+            public string DisplayName { get; }
+            public int Count { get; set; }
+            public bool IsSynthetic { get; }
+
+            public MapStat(string displayName, int count = 1, bool isSynthetic = false)
+            {
+                DisplayName = displayName ?? string.Empty;
+                Count = count;
+                IsSynthetic = isSynthetic;
+            }
         }
     }
 }

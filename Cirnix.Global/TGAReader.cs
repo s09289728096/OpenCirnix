@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Drawing;
+using System.Drawing.Imaging;
 
 /*
 
@@ -35,40 +36,46 @@ namespace Cirnix.Global
     public static class TgaReader
     {
         /// <summary>
-        /// TGA 포맷의 바이트 배열을 읽어들여 저장합니다.
+        /// Decodes a TGA byte array and saves it to disk with the given extension.
         /// </summary>
-        /// <param name="buffer">읽어올 바이트 배열입니다.</param>
-        /// <param name="filePath">저장될 경로 입니다. 확장자를 제외한 이름을 입력하세요.</param>
-        /// <param name="extension">저장될 확장자 입니다.</param>
-        /// <returns>변환 성공 여부를 알립니다.</returns>
         public static bool SaveTo(byte[] buffer, string filePath, string extension)
         {
+            if (buffer == null || buffer.Length == 0 || string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(extension))
+                return false;
+
             try
             {
-                Bitmap bmp = null;
-                using (MemoryStream f = new MemoryStream(buffer))
-                {
-                    bmp = Load(f);
-                }
-                switch(extension.Replace(".",string.Empty).ToUpper())
+                ImageFormat format;
+                string normalizedExt;
+                switch (extension.Replace(".", string.Empty).ToUpperInvariant())
                 {
                     case "PNG":
-                        bmp.Save(filePath + ".png", System.Drawing.Imaging.ImageFormat.Png);
-                        return true;
+                        format = ImageFormat.Png;
+                        normalizedExt = ".png";
+                        break;
                     case "JPG":
-                        bmp.Save(filePath + ".jpg", System.Drawing.Imaging.ImageFormat.Jpeg);
-                        return true;
+                    case "JPEG":
+                        format = ImageFormat.Jpeg;
+                        normalizedExt = ".jpg";
+                        break;
                     case "BMP":
-                        bmp.Save(filePath + ".bmp", System.Drawing.Imaging.ImageFormat.Bmp);
-                        return true;
+                        format = ImageFormat.Bmp;
+                        normalizedExt = ".bmp";
+                        break;
                     case "GIF":
-                        bmp.Save(filePath + ".gif", System.Drawing.Imaging.ImageFormat.Gif);
-                        return true;
-                    //case "ICO":
-                    //    bmp.Save(filePath + ".ico", System.Drawing.Imaging.ImageFormat.Icon);
-                    //    break;
+                        format = ImageFormat.Gif;
+                        normalizedExt = ".gif";
+                        break;
                     default:
-                        throw new Exception("Unsupport Extension.");
+                        return false;
+                }
+
+                using (MemoryStream f = new MemoryStream(buffer, false))
+                using (Bitmap bmp = Load(f))
+                {
+                    if (bmp == null) return false;
+                    bmp.Save(filePath + normalizedExt, format);
+                    return true;
                 }
             }
             catch
@@ -78,46 +85,39 @@ namespace Cirnix.Global
         }
 
         /// <summary>
-        /// Reads a Targa (.TGA) image from a byte.
+        /// Reads a Targa (.TGA) image from a byte array.
         /// </summary>
-        /// <param name="buffer">byte array to read.</param>
-        /// <returns>Bitmap that contains the image that was read.</returns>
         public static Bitmap Load(byte[] buffer)
         {
-            Bitmap bmp = null;
-            using (MemoryStream f = new MemoryStream(buffer))
+            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+            using (MemoryStream f = new MemoryStream(buffer, false))
             {
-                bmp = Load(f);
+                return Load(f);
             }
-            return bmp;
         }
 
         /// <summary>
-        /// Reads a Targa (.TGA) image from a stream.
+        /// Reads a Targa (.TGA) image from a stream directly into a locked 32bpp ARGB Bitmap,
+        /// folding orientation flags into the row/column traversal with zero RotateFlip or LOH intermediate array.
         /// </summary>
-        /// <param name="stream">Stream from which to read the image.</param>
-        /// <returns>Bitmap that contains the image that was read.</returns>
-        /// 
-        public static Bitmap Load(Stream stream)
+        public static unsafe Bitmap Load(Stream stream)
         {
-            Bitmap theBitmap = null;
-            BinaryReader reader = new BinaryReader(stream);
+            if (stream == null) throw new ArgumentNullException(nameof(stream));
 
-            UInt32[] palette = null;
-            byte[] scanline = null;
+            byte[] header = new byte[18];
+            if (ReadExact(stream, header, 0, 18) < 18)
+                throw new InvalidDataException("TGA header is truncated.");
 
-            byte idFieldLength = (byte)stream.ReadByte();
-            byte colorMap = (byte)stream.ReadByte();
-            byte imageType = (byte)stream.ReadByte();
-            UInt16 colorMapOffset = LittleEndian(reader.ReadUInt16());
-            UInt16 colorsUsed = LittleEndian(reader.ReadUInt16());
-            byte bitsPerColorMap = (byte)stream.ReadByte();
-            UInt16 xCoord = LittleEndian(reader.ReadUInt16());
-            UInt16 yCoord = LittleEndian(reader.ReadUInt16());
-            UInt16 imgWidth = LittleEndian(reader.ReadUInt16());
-            UInt16 imgHeight = LittleEndian(reader.ReadUInt16());
-            byte bitsPerPixel = (byte)stream.ReadByte();
-            byte imgFlags = (byte)stream.ReadByte();
+            byte idFieldLength = header[0];
+            byte colorMap = header[1];
+            byte imageType = header[2];
+            ushort colorMapOffset = ReadUInt16LE(header, 3);
+            ushort colorsUsed = ReadUInt16LE(header, 5);
+            byte bitsPerColorMap = header[7];
+            ushort imgWidth = ReadUInt16LE(header, 12);
+            ushort imgHeight = ReadUInt16LE(header, 14);
+            byte bitsPerPixel = header[16];
+            byte imgFlags = header[17];
 
             if (colorMap > 1)
                 throw new ApplicationException("This is not a valid TGA file.");
@@ -125,370 +125,443 @@ namespace Cirnix.Global
             if (idFieldLength > 0)
             {
                 byte[] idBytes = new byte[idFieldLength];
-                stream.Read(idBytes, 0, idFieldLength);
-                string idStr = System.Text.Encoding.ASCII.GetString(idBytes);
-
-                //do something with the ID string...
-                System.Diagnostics.Debug.WriteLine("Targa image ID: " + idStr);
+                ReadExact(stream, idBytes, 0, idFieldLength);
             }
-
-            //image types:
-            //0 - No Image Data Available
-            //1 - Uncompressed Color Image
-            //2 - Uncompressed RGB Image
-            //3 - Uncompressed Black & White Image
-            //9 - Compressed Color Image
-            //10 - Compressed RGB Image
-            //11 - Compressed Black & White Image
 
             if ((imageType > 11) || ((imageType > 3) && (imageType < 9)))
-            {
                 throw new ApplicationException("This image type (" + imageType + ") is not supported.");
-            }
-            else if (bitsPerPixel != 8 && bitsPerPixel != 15 && bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32)
-            {
+
+            if (bitsPerPixel != 8 && bitsPerPixel != 15 && bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32)
                 throw new ApplicationException("Number of bits per pixel (" + bitsPerPixel + ") is not supported.");
-            }
+
+            if (colorMap > 0 && bitsPerColorMap != 15 && bitsPerColorMap != 16 && bitsPerColorMap != 24 && bitsPerColorMap != 32)
+                throw new ApplicationException("Number of bits per color map (" + bitsPerColorMap + ") is not supported.");
+
+            if (imgWidth == 0 || imgHeight == 0)
+                throw new InvalidDataException("TGA image dimensions must be positive.");
+
+            long totalBytes = (long)imgWidth * imgHeight * 4L;
+            if (totalBytes <= 0 || totalBytes > int.MaxValue)
+                throw new InvalidDataException("TGA image dimensions overflow buffer limits.");
+
+            uint[] palette = null;
             if (colorMap > 0)
             {
-                if (bitsPerColorMap != 15 && bitsPerColorMap != 16 && bitsPerColorMap != 24 && bitsPerColorMap != 32)
+                int paletteEntries = colorMapOffset + colorsUsed;
+                if (paletteEntries > 65536)
+                    throw new InvalidDataException("TGA palette size exceeds valid bounds.");
+                palette = new uint[paletteEntries];
+                if (bitsPerColorMap == 24)
                 {
-                    throw new ApplicationException("Number of bits per color map (" + bitsPerPixel + ") is not supported.");
+                    byte[] palBuf = new byte[colorsUsed * 3];
+                    ReadExact(stream, palBuf, 0, palBuf.Length);
+                    for (int i = 0; i < colorsUsed; i++)
+                    {
+                        int p = i * 3;
+                        palette[colorMapOffset + i] = 0xFF000000u
+                            | ((uint)palBuf[p] << 16)
+                            | ((uint)palBuf[p + 1] << 8)
+                            | palBuf[p + 2];
+                    }
+                }
+                else if (bitsPerColorMap == 32)
+                {
+                    byte[] palBuf = new byte[colorsUsed * 4];
+                    ReadExact(stream, palBuf, 0, palBuf.Length);
+                    for (int i = 0; i < colorsUsed; i++)
+                    {
+                        int p = i * 4;
+                        palette[colorMapOffset + i] = 0xFF000000u
+                            | ((uint)palBuf[p] << 16)
+                            | ((uint)palBuf[p + 1] << 8)
+                            | palBuf[p + 2];
+                    }
+                }
+                else // 15 or 16
+                {
+                    byte[] palBuf = new byte[colorsUsed * 2];
+                    ReadExact(stream, palBuf, 0, palBuf.Length);
+                    for (int i = 0; i < colorsUsed; i++)
+                    {
+                        int hi = palBuf[i * 2];
+                        int lo = palBuf[i * 2 + 1];
+                        palette[colorMapOffset + i] = 0xFF000000u
+                            | ((uint)((hi & 0x1F) << 3) << 16)
+                            | ((uint)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3) << 8)
+                            | (uint)(((lo & 0x7F) >> 2) << 3);
+                    }
                 }
             }
 
-            byte[] bmpData = new byte[imgWidth * 4 * imgHeight];
+            // Orientation bit 4 = flip horizontally, bit 5 = top-left origin.
+            // Baseline drew bottom-to-top, left-to-right, then applied RotateFlip:
+            //   0 => row imgHeight-1 -> 0, col 0 -> imgWidth-1
+            //   1 => FlipX: row imgHeight-1 -> 0, col imgWidth-1 -> 0
+            //   2 => FlipY: row 0 -> imgHeight-1, col 0 -> imgWidth-1
+            //   3 => FlipXY: row 0 -> imgHeight-1, col imgWidth-1 -> 0
+            int imgOrientation = (imgFlags >> 4) & 0x3;
+            bool flipX = (imgOrientation & 0x1) != 0;
+            bool flipY = (imgOrientation & 0x2) != 0;
 
+            int startY = flipY ? 0 : imgHeight - 1;
+            int stepY = flipY ? 1 : -1;
+            int startX = flipX ? imgWidth - 1 : 0;
+            int stepX = flipX ? -1 : 1;
+
+            int width = imgWidth;
+            int height = imgHeight;
+            int bytesPerPixel = bitsPerPixel / 8;
+
+            Bitmap theBitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            bool unlocked = false;
+            BitmapData bmpBits = null;
             try
             {
+                bmpBits = theBitmap.LockBits(
+                    new Rectangle(0, 0, width, height),
+                    ImageLockMode.WriteOnly,
+                    PixelFormat.Format32bppArgb);
 
-                if (colorMap > 0)
-                {
-                    int paletteEntries = colorMapOffset + colorsUsed;
-                    palette = new UInt32[paletteEntries];
-
-                    if (bitsPerColorMap == 24)
-                    {
-                        for (int i = colorMapOffset; i < paletteEntries; i++)
-                        {
-                            palette[i] = 0xFF000000;
-                            palette[i] |= (UInt32)(stream.ReadByte() << 16);
-                            palette[i] |= (UInt32)(stream.ReadByte() << 8);
-                            palette[i] |= (UInt32)(stream.ReadByte());
-                        }
-                    }
-                    else if (bitsPerColorMap == 32)
-                    {
-                        for (int i = colorMapOffset; i < paletteEntries; i++)
-                        {
-                            palette[i] = 0xFF000000;
-                            palette[i] |= (UInt32)(stream.ReadByte() << 16);
-                            palette[i] |= (UInt32)(stream.ReadByte() << 8);
-                            palette[i] |= (UInt32)(stream.ReadByte());
-                            palette[i] |= (UInt32)(stream.ReadByte() << 24);
-                        }
-                    }
-                    else if ((bitsPerColorMap == 15) || (bitsPerColorMap == 16))
-                    {
-                        int hi, lo;
-                        for (int i = colorMapOffset; i < paletteEntries; i++)
-                        {
-                            hi = stream.ReadByte();
-                            lo = stream.ReadByte();
-                            palette[i] = 0xFF000000;
-                            palette[i] |= (UInt32)((hi & 0x1F) << 3) << 16;
-                            palette[i] |= (UInt32)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3) << 8;
-                            palette[i] |= (UInt32)(((lo & 0x7F) >> 2) << 3);
-                        }
-                    }
-                }
+                byte* basePtr = (byte*)bmpBits.Scan0.ToPointer();
+                int stride = bmpBits.Stride;
 
                 if (imageType == 1 || imageType == 2 || imageType == 3)
                 {
-                    scanline = new byte[imgWidth * (bitsPerPixel / 8)];
-                    for (int y = imgHeight - 1; y >= 0; y--)
+                    byte[] scanline = new byte[width * bytesPerPixel];
+                    fixed (byte* pScan = scanline)
                     {
-                        switch (bitsPerPixel)
+                        for (int row = 0; row < height; row++)
                         {
-                            case 8:
-                                stream.Read(scanline, 0, scanline.Length);
-                                if (imageType == 1)
-                                {
-                                    for (int x = 0; x < imgWidth; x++)
-                                    {
-                                        bmpData[4 * (y * imgWidth + x)] = (byte)((palette[scanline[x]] >> 16) & 0XFF);
-                                        bmpData[4 * (y * imgWidth + x) + 1] = (byte)((palette[scanline[x]] >> 8) & 0XFF);
-                                        bmpData[4 * (y * imgWidth + x) + 2] = (byte)((palette[scanline[x]]) & 0XFF);
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                    }
-                                }
-                                else if (imageType == 3)
-                                {
-                                    for (int x = 0; x < imgWidth; x++)
-                                    {
-                                        bmpData[4 * (y * imgWidth + x)] = scanline[x];
-                                        bmpData[4 * (y * imgWidth + x) + 1] = scanline[x];
-                                        bmpData[4 * (y * imgWidth + x) + 2] = scanline[x];
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                    }
-                                }
-                                break;
-                            case 15:
-                            case 16:
-                                int hi, lo;
-                                for (int x = 0; x < imgWidth; x++)
-                                {
-                                    hi = stream.ReadByte();
-                                    lo = stream.ReadByte();
+                            int y = startY + row * stepY;
+                            uint* dst = (uint*)(basePtr + (long)y * stride) + startX;
 
-                                    bmpData[4 * (y * imgWidth + x)] = (byte)((hi & 0x1F) << 3);
-                                    bmpData[4 * (y * imgWidth + x) + 1] = (byte)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3);
-                                    bmpData[4 * (y * imgWidth + x) + 2] = (byte)(((lo & 0x7F) >> 2) << 3);
-                                    bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                }
-                                break;
-                            case 24:
-                                stream.Read(scanline, 0, scanline.Length);
-                                for (int x = 0; x < imgWidth; x++)
-                                {
-                                    bmpData[4 * (y * imgWidth + x)] = scanline[x * 3];
-                                    bmpData[4 * (y * imgWidth + x) + 1] = scanline[x * 3 + 1];
-                                    bmpData[4 * (y * imgWidth + x) + 2] = scanline[x * 3 + 2];
-                                    bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                }
-                                break;
-                            case 32:
-                                stream.Read(scanline, 0, scanline.Length);
-                                for (int x = 0; x < imgWidth; x++)
-                                {
-                                    bmpData[4 * (y * imgWidth + x)] = scanline[x * 4];
-                                    bmpData[4 * (y * imgWidth + x) + 1] = scanline[x * 4 + 1];
-                                    bmpData[4 * (y * imgWidth + x) + 2] = scanline[x * 4 + 2];
-                                    bmpData[4 * (y * imgWidth + x) + 3] = 0xFF; // scanline[x * 4 + 3];
-                                }
-                                break;
+                            int read = ReadExact(stream, scanline, 0, scanline.Length);
+                            if (read <= 0) break;
+
+                            switch (bitsPerPixel)
+                            {
+                                case 8:
+                                    if (imageType == 1 && palette != null)
+                                    {
+                                        int palLen = palette.Length;
+                                        for (int x = 0; x < width; x++)
+                                        {
+                                            int idx = pScan[x];
+                                            uint pVal = (uint)idx < (uint)palLen ? palette[idx] : 0u;
+                                            uint b = (pVal >> 16) & 0xFFu;
+                                            uint g = (pVal >> 8) & 0xFFu;
+                                            uint r = pVal & 0xFFu;
+                                            *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+                                            dst += stepX;
+                                        }
+                                    }
+                                    else if (imageType == 3)
+                                    {
+                                        for (int x = 0; x < width; x++)
+                                        {
+                                            uint v = pScan[x];
+                                            *dst = 0xFF000000u | (v << 16) | (v << 8) | v;
+                                            dst += stepX;
+                                        }
+                                    }
+                                    break;
+
+                                case 15:
+                                case 16:
+                                    for (int x = 0; x < width; x++)
+                                    {
+                                        int off = x * 2;
+                                        if (off + 1 >= read) break;
+                                        int hi = pScan[off];
+                                        int lo = pScan[off + 1];
+                                        uint b = (uint)((hi & 0x1F) << 3);
+                                        uint g = (uint)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3);
+                                        uint r = (uint)(((lo & 0x7F) >> 2) << 3);
+                                        *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+                                        dst += stepX;
+                                    }
+                                    break;
+
+                                case 24:
+                                    if (!flipX)
+                                    {
+                                        int pixelsAvail = read / 3;
+                                        byte* s = pScan;
+                                        for (int x = 0; x < pixelsAvail; x++)
+                                        {
+                                            dst[x] = 0xFF000000u | ((uint)s[2] << 16) | ((uint)s[1] << 8) | s[0];
+                                            s += 3;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        int pixelsAvail = read / 3;
+                                        byte* s = pScan;
+                                        for (int x = 0; x < pixelsAvail; x++)
+                                        {
+                                            *dst = 0xFF000000u | ((uint)s[2] << 16) | ((uint)s[1] << 8) | s[0];
+                                            s += 3;
+                                            dst--;
+                                        }
+                                    }
+                                    break;
+
+                                case 32:
+                                    if (!flipX)
+                                    {
+                                        int pixelsAvail = read / 4;
+                                        uint* s = (uint*)pScan;
+                                        for (int x = 0; x < pixelsAvail; x++)
+                                        {
+                                            dst[x] = s[x] | 0xFF000000u;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        int pixelsAvail = read / 4;
+                                        uint* s = (uint*)pScan;
+                                        for (int x = 0; x < pixelsAvail; x++)
+                                        {
+                                            *dst = s[x] | 0xFF000000u;
+                                            dst--;
+                                        }
+                                    }
+                                    break;
+                            }
                         }
                     }
-
                 }
                 else if (imageType == 9 || imageType == 10 || imageType == 11)
                 {
-                    int y = imgHeight - 1, x = 0, i;
-                    int bytesPerPixel = bitsPerPixel / 8;
-                    scanline = new byte[imgWidth * 4];
-
-                    while (y >= 0 && stream.Position < stream.Length)
+                    byte[] rleData;
+                    int rleOffset;
+                    int rleEnd;
+                    if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg))
                     {
-                        i = stream.ReadByte();
-                        if (i < 128)
+                        rleData = seg.Array;
+                        rleOffset = seg.Offset + (int)ms.Position;
+                        rleEnd = seg.Offset + seg.Count;
+                    }
+                    else
+                    {
+                        using (MemoryStream copy = new MemoryStream())
                         {
-                            i++;
-                            switch (bitsPerPixel)
-                            {
-                                case 8:
-                                    stream.Read(scanline, 0, i * bytesPerPixel);
-                                    if (imageType == 9)
-                                    {
-                                        for (int j = 0; j < i; j++)
-                                        {
-                                            bmpData[4 * (y * imgWidth + x)] = (byte)((palette[scanline[j]] >> 16) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 1] = (byte)((palette[scanline[j]] >> 8) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 2] = (byte)((palette[scanline[j]]) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                            x++;
-                                            if (x >= imgWidth) { x = 0; y--; }
-                                        }
-                                    }
-                                    else if (imageType == 11)
-                                    {
-                                        for (int j = 0; j < i; j++)
-                                        {
-                                            bmpData[4 * (y * imgWidth + x)] = scanline[j];
-                                            bmpData[4 * (y * imgWidth + x) + 1] = scanline[j];
-                                            bmpData[4 * (y * imgWidth + x) + 2] = scanline[j];
-                                            bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                            x++;
-                                            if (x >= imgWidth) { x = 0; y--; }
-                                        }
-                                    }
-                                    break;
-                                case 15:
-                                case 16:
-                                    int hi, lo;
-                                    for (int j = 0; j < i; j++)
-                                    {
-                                        hi = stream.ReadByte();
-                                        lo = stream.ReadByte();
+                            stream.CopyTo(copy);
+                            rleData = copy.GetBuffer();
+                            rleOffset = 0;
+                            rleEnd = (int)copy.Length;
+                        }
+                    }
 
-                                        bmpData[4 * (y * imgWidth + x)] = (byte)((hi & 0x1F) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 1] = (byte)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 2] = (byte)(((lo & 0x7F) >> 2) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
-                                    }
-                                    break;
-                                case 24:
-                                    stream.Read(scanline, 0, i * bytesPerPixel);
-                                    for (int j = 0; j < i; j++)
+                    int row = 0;
+                    int col = 0;
+                    int palLen = palette != null ? palette.Length : 0;
+
+                    fixed (byte* pData = rleData)
+                    {
+                        byte* src = pData + rleOffset;
+                        byte* end = pData + rleEnd;
+
+                        while (row < height && src < end)
+                        {
+                            int packet = *src++;
+                            if (packet < 128)
+                            {
+                                int count = packet + 1;
+                                int availBytes = (int)(end - src);
+                                int avail = availBytes / bytesPerPixel;
+                                if (count > avail) count = avail;
+                                if (count <= 0) break;
+
+                                int remaining = count;
+                                while (remaining > 0 && row < height)
+                                {
+                                    int space = width - col;
+                                    int take = remaining < space ? remaining : space;
+                                    int y = startY + row * stepY;
+                                    int x = startX + col * stepX;
+                                    uint* dst = (uint*)(basePtr + (long)y * stride) + x;
+
+                                    switch (bitsPerPixel)
                                     {
-                                        bmpData[4 * (y * imgWidth + x)] = scanline[j * 3];
-                                        bmpData[4 * (y * imgWidth + x) + 1] = scanline[j * 3 + 1];
-                                        bmpData[4 * (y * imgWidth + x) + 2] = scanline[j * 3 + 2];
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
+                                        case 8:
+                                            if (imageType == 9 && palette != null)
+                                            {
+                                                for (int k = 0; k < take; k++)
+                                                {
+                                                    int idx = *src++;
+                                                    uint pVal = (uint)idx < (uint)palLen ? palette[idx] : 0u;
+                                                    *dst = 0xFF000000u | ((pVal & 0xFFu) << 16) | (((pVal >> 8) & 0xFFu) << 8) | ((pVal >> 16) & 0xFFu);
+                                                    dst += stepX;
+                                                }
+                                            }
+                                            else if (imageType == 11)
+                                            {
+                                                for (int k = 0; k < take; k++)
+                                                {
+                                                    uint v = *src++;
+                                                    *dst = 0xFF000000u | (v << 16) | (v << 8) | v;
+                                                    dst += stepX;
+                                                }
+                                            }
+                                            else
+                                            {
+                                                src += take;
+                                            }
+                                            break;
+
+                                        case 15:
+                                        case 16:
+                                            for (int k = 0; k < take; k++)
+                                            {
+                                                int hi = src[0];
+                                                int lo = src[1];
+                                                src += 2;
+                                                uint b = (uint)((hi & 0x1F) << 3);
+                                                uint g = (uint)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3);
+                                                uint r = (uint)(((lo & 0x7F) >> 2) << 3);
+                                                *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+                                                dst += stepX;
+                                            }
+                                            break;
+
+                                        case 24:
+                                            if (!flipX)
+                                            {
+                                                for (int k = 0; k < take; k++)
+                                                {
+                                                    dst[k] = 0xFF000000u | ((uint)src[2] << 16) | ((uint)src[1] << 8) | src[0];
+                                                    src += 3;
+                                                }
+                                            }
+                                            else
+                                            {
+                                                for (int k = 0; k < take; k++)
+                                                {
+                                                    *dst = 0xFF000000u | ((uint)src[2] << 16) | ((uint)src[1] << 8) | src[0];
+                                                    src += 3;
+                                                    dst--;
+                                                }
+                                            }
+                                            break;
+
+                                        case 32:
+                                            if (!flipX)
+                                            {
+                                                uint* s32 = (uint*)src;
+                                                for (int k = 0; k < take; k++) dst[k] = s32[k] | 0xFF000000u;
+                                                src += take * 4;
+                                            }
+                                            else
+                                            {
+                                                uint* s32 = (uint*)src;
+                                                for (int k = 0; k < take; k++) { *dst = s32[k] | 0xFF000000u; dst--; }
+                                                src += take * 4;
+                                            }
+                                            break;
                                     }
-                                    break;
-                                case 32:
-                                    stream.Read(scanline, 0, i * bytesPerPixel);
-                                    for (int j = 0; j < i; j++)
+
+                                    col += take;
+                                    remaining -= take;
+                                    if (col >= width) { col = 0; row++; }
+                                }
+                            }
+                            else
+                            {
+                                if (end - src < bytesPerPixel) break;
+                                int count = (packet & 0x7F) + 1;
+                                uint argb = 0xFF000000u;
+                                switch (bitsPerPixel)
+                                {
+                                    case 8:
+                                        int p = *src++;
+                                        if (imageType == 9 && palette != null)
+                                        {
+                                            uint pVal = (uint)p < (uint)palLen ? palette[p] : 0u;
+                                            argb = 0xFF000000u | ((pVal & 0xFFu) << 16) | (((pVal >> 8) & 0xFFu) << 8) | ((pVal >> 16) & 0xFFu);
+                                        }
+                                        else if (imageType == 11)
+                                        {
+                                            uint v = (uint)p;
+                                            argb = 0xFF000000u | (v << 16) | (v << 8) | v;
+                                        }
+                                        break;
+
+                                    case 15:
+                                    case 16:
+                                        int hi = src[0];
+                                        int lo = src[1];
+                                        src += 2;
+                                        argb = 0xFF000000u
+                                            | ((uint)(((lo & 0x7F) >> 2) << 3) << 16)
+                                            | ((uint)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3) << 8)
+                                            | (uint)((hi & 0x1F) << 3);
+                                        break;
+
+                                    case 24:
+                                        argb = 0xFF000000u | ((uint)src[2] << 16) | ((uint)src[1] << 8) | src[0];
+                                        src += 3;
+                                        break;
+
+                                    case 32:
+                                        argb = (*(uint*)src) | 0xFF000000u;
+                                        src += 4;
+                                        break;
+                                }
+
+                                int remaining = count;
+                                while (remaining > 0 && row < height)
+                                {
+                                    int space = width - col;
+                                    int take = remaining < space ? remaining : space;
+                                    int y = startY + row * stepY;
+                                    int x = startX + col * stepX;
+                                    uint* dst = (uint*)(basePtr + (long)y * stride) + x;
+                                    if (!flipX)
                                     {
-                                        bmpData[4 * (y * imgWidth + x)] = scanline[j * 4];
-                                        bmpData[4 * (y * imgWidth + x) + 1] = scanline[j * 4 + 1];
-                                        bmpData[4 * (y * imgWidth + x) + 2] = scanline[j * 4 + 2];
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF; // scanline[j * 4 + 3];
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
+                                        for (int k = 0; k < take; k++) dst[k] = argb;
                                     }
-                                    break;
+                                    else
+                                    {
+                                        for (int k = 0; k < take; k++) { *dst = argb; dst--; }
+                                    }
+                                    col += take;
+                                    remaining -= take;
+                                    if (col >= width) { col = 0; row++; }
+                                }
                             }
                         }
-                        else
-                        {
-                            i = (i & 0x7F) + 1;
-                            int r, g, b, a;
-
-                            switch (bitsPerPixel)
-                            {
-                                case 8:
-                                    int p = stream.ReadByte();
-                                    if (imageType == 9)
-                                    {
-                                        for (int j = 0; j < i; j++)
-                                        {
-                                            bmpData[4 * (y * imgWidth + x)] = (byte)((palette[p] >> 16) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 1] = (byte)((palette[p] >> 8) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 2] = (byte)((palette[p]) & 0XFF);
-                                            bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                            x++;
-                                            if (x >= imgWidth) { x = 0; y--; }
-                                        }
-                                    }
-                                    else if (imageType == 11)
-                                    {
-                                        for (int j = 0; j < i; j++)
-                                        {
-                                            bmpData[4 * (y * imgWidth + x)] = (byte)p;
-                                            bmpData[4 * (y * imgWidth + x) + 1] = (byte)p;
-                                            bmpData[4 * (y * imgWidth + x) + 2] = (byte)p;
-                                            bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                            x++;
-                                            if (x >= imgWidth) { x = 0; y--; }
-                                        }
-                                    }
-                                    break;
-                                case 15:
-                                case 16:
-                                    int hi = stream.ReadByte();
-                                    int lo = stream.ReadByte();
-                                    for (int j = 0; j < i; j++)
-                                    {
-                                        bmpData[4 * (y * imgWidth + x)] = (byte)((hi & 0x1F) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 1] = (byte)((((lo & 0x3) << 3) + ((hi & 0xE0) >> 5)) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 2] = (byte)(((lo & 0x7F) >> 2) << 3);
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
-                                    }
-                                    break;
-                                case 24:
-                                    r = stream.ReadByte();
-                                    g = stream.ReadByte();
-                                    b = stream.ReadByte();
-                                    for (int j = 0; j < i; j++)
-                                    {
-                                        bmpData[4 * (y * imgWidth + x)] = (byte)r;
-                                        bmpData[4 * (y * imgWidth + x) + 1] = (byte)g;
-                                        bmpData[4 * (y * imgWidth + x) + 2] = (byte)b;
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF;
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
-                                    }
-                                    break;
-                                case 32:
-                                    r = stream.ReadByte();
-                                    g = stream.ReadByte();
-                                    b = stream.ReadByte();
-                                    a = stream.ReadByte();
-                                    for (int j = 0; j < i; j++)
-                                    {
-                                        bmpData[4 * (y * imgWidth + x)] = (byte)r;
-                                        bmpData[4 * (y * imgWidth + x) + 1] = (byte)g;
-                                        bmpData[4 * (y * imgWidth + x) + 2] = (byte)b;
-                                        bmpData[4 * (y * imgWidth + x) + 3] = 0xFF; // (byte)a;
-                                        x++;
-                                        if (x >= imgWidth) { x = 0; y--; }
-                                    }
-                                    break;
-                            }
-                        }
-
                     }
                 }
 
+                theBitmap.UnlockBits(bmpBits);
+                unlocked = true;
+                return theBitmap;
             }
-            catch (Exception e)
+            catch
             {
-                //give a partial image in case of unexpected end-of-file
-
-                System.Diagnostics.Debug.WriteLine("Error while processing TGA file: " + e.Message);
+                if (bmpBits != null && !unlocked)
+                {
+                    try { theBitmap.UnlockBits(bmpBits); } catch { }
+                }
+                theBitmap.Dispose();
+                throw;
             }
-
-            theBitmap = new Bitmap((int)imgWidth, (int)imgHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            System.Drawing.Imaging.BitmapData bmpBits = theBitmap.LockBits(new Rectangle(0, 0, theBitmap.Width, theBitmap.Height), System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            System.Runtime.InteropServices.Marshal.Copy(bmpData, 0, bmpBits.Scan0, imgWidth * 4 * imgHeight);
-            theBitmap.UnlockBits(bmpBits);
-
-            int imgOrientation = (imgFlags >> 4) & 0x3;
-            if (imgOrientation == 1)
-                theBitmap.RotateFlip(RotateFlipType.RotateNoneFlipX);
-            else if (imgOrientation == 2)
-                theBitmap.RotateFlip(RotateFlipType.RotateNoneFlipY);
-            else if (imgOrientation == 3)
-                theBitmap.RotateFlip(RotateFlipType.RotateNoneFlipXY);
-
-            return theBitmap;
         }
 
-
-        private static UInt16 LittleEndian(UInt16 val)
+        private static int ReadExact(Stream stream, byte[] buffer, int offset, int count)
         {
-            if (BitConverter.IsLittleEndian) return val;
-            return conv_endian(val);
-        }
-        private static UInt32 LittleEndian(UInt32 val)
-        {
-            if (BitConverter.IsLittleEndian) return val;
-            return conv_endian(val);
-        }
-
-        private static UInt16 conv_endian(UInt16 val)
-        {
-            UInt16 temp;
-            temp = (UInt16)(val << 8);
-            temp &= 0xFF00;
-            temp |= (UInt16)((val >> 8) & 0xFF);
-            return temp;
-        }
-        private static UInt32 conv_endian(UInt32 val)
-        {
-            UInt32 temp = (val & 0x000000FF) << 24;
-            temp |= (val & 0x0000FF00) << 8;
-            temp |= (val & 0x00FF0000) >> 8;
-            temp |= (val & 0xFF000000) >> 24;
-            return (temp);
+            int total = 0;
+            while (total < count)
+            {
+                int read = stream.Read(buffer, offset + total, count - total);
+                if (read <= 0) break;
+                total += read;
+            }
+            return total;
         }
 
+        private static ushort ReadUInt16LE(byte[] buf, int offset)
+            => (ushort)(buf[offset] | (buf[offset + 1] << 8));
     }
 }

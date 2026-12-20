@@ -7,14 +7,18 @@ namespace Cirnix.Worker
 {
     public static class MainWorker
     {
+        private const int SaveWatcherTimeoutMs = 10000;
+        private static readonly object InitLock = new object();
+        private static readonly object SaveWatcherLock = new object();
+
         internal static ManualResetEvent WorkerReset;
         internal static FileSystemWatcher SaveFileWatcher { get; private set; }
-        internal static System.Windows.Forms.Timer SaveWatcherTimer { get; private set; }
+        internal static System.Threading.Timer SaveWatcherTimer { get; private set; }
         public static FileSystemWatcher ReplayWatcher { get; private set; }
         public static FileSystemWatcher ScreenShotWatcher { get; private set; }
         public static FileSystemWatcher MapFileWatcher { get; private set; }
         public static ChatHotkeyList chatHotkeyList { get; private set; }
-        private static bool isInitialaized = false; 
+        private static bool isInitialized = false;
 
         private static void CheckPath(string path)
         {
@@ -22,11 +26,37 @@ namespace Cirnix.Worker
                 Directory.CreateDirectory(path);
         }
 
+        internal static void EnsureChatHotkeyListLoaded()
+        {
+            lock (InitLock)
+            {
+                if (chatHotkeyList == null)
+                    chatHotkeyList = new ChatHotkeyList();
+            }
+        }
+
+        internal static void SetSaveWatcherActive(bool enabled)
+        {
+            lock (SaveWatcherLock)
+            {
+                if (SaveFileWatcher != null)
+                    SaveFileWatcher.EnableRaisingEvents = enabled;
+
+                if (SaveWatcherTimer != null)
+                    SaveWatcherTimer.Change(enabled ? SaveWatcherTimeoutMs : Timeout.Infinite, Timeout.Infinite);
+            }
+        }
+
         public static void RunWorkers()
         {
-            if (isInitialaized) return;
-            isInitialaized = true;
+            lock (InitLock)
+            {
+                if (isInitialized) return;
+                isInitialized = true;
+            }
+
             WorkerReset = new ManualResetEvent(false);
+            EnsureChatHotkeyListLoaded();
             Commands.StartDetect();
             AutoMouse.CheckOff();
 
@@ -38,9 +68,7 @@ namespace Cirnix.Worker
             SaveFileWatcher.EnableRaisingEvents = false;
             SaveFileWatcher.NotifyFilter = NotifyFilters.FileName;
 
-            SaveWatcherTimer = new System.Windows.Forms.Timer();
-            SaveWatcherTimer.Interval = 10000;
-            SaveWatcherTimer.Tick += Actions.WatcherTimer_Tick;
+            SaveWatcherTimer = new System.Threading.Timer(Actions.WatcherTimer_Callback, null, Timeout.Infinite, Timeout.Infinite);
 
             CheckPath(path = $"{Globals.DocumentPath}\\Replay");
             ReplayWatcher = new FileSystemWatcher(path, "*.w3g");
@@ -60,11 +88,6 @@ namespace Cirnix.Worker
             MapFileWatcher.Created += Actions.MapFileWatcher_Created;
             MapFileWatcher.IncludeSubdirectories = true;
             MapFileWatcher.EnableRaisingEvents = Settings.IsCheatMapCheck;
-
-            chatHotkeyList = new ChatHotkeyList();
-            for (int i = 0; i < 10; i++)
-                if (chatHotkeyList[i].IsRegisted)
-                    chatHotkeyList.Register(i);
         }
     }
 }

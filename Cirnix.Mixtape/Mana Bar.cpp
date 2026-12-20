@@ -15,9 +15,37 @@ double a1649D4  = 0.03000000;
 double a1649D0  = 0.004000000;
 double a1649CC  = 0.3000000;
 
+static BOOL PatchCallRel32(DWORD targetAddr, const void *destFunc)
+{
+	if (targetAddr == 0 || destFunc == NULL)
+		return FALSE;
+
+	DWORD dwOldProtection = 0;
+	if (!VirtualProtect((LPVOID)targetAddr, 5, PAGE_EXECUTE_READWRITE, &dwOldProtection))
+		return FALSE;
+
+	BYTE *p = reinterpret_cast<BYTE *>(targetAddr);
+	*p = 0xE8;
+	*reinterpret_cast<DWORD *>(p + 1) = static_cast<DWORD>(
+		reinterpret_cast<uintptr_t>(destFunc) - (reinterpret_cast<uintptr_t>(p) + 5));
+
+	DWORD dwRestoreProtection = 0;
+	VirtualProtect((LPVOID)targetAddr, 5, dwOldProtection, &dwRestoreProtection);
+	FlushInstructionCache(GetCurrentProcess(), (LPCVOID)targetAddr, 5);
+	return TRUE;
+}
+
 void ManaBarInit()
 {
-	if (!SettingGet("Mana Bar"))
+	if (!SettingGet("Mana Bar") || dwGameDll == 0)
+		return;
+
+	HMODULE hStorm = GetModuleHandle("Storm.dll");
+	if (hStorm == NULL)
+		return;
+
+	a16F088 = (DWORD)GetProcAddress(hStorm, (LPCSTR)0x191);
+	if (a16F088 == 0)
 		return;
 
 	GetUnitState   = dwGameDll + 0x6BB400;	// 27AE90
@@ -31,32 +59,10 @@ void ManaBarInit()
 	DWORD a6F37A563 = dwGameDll + 0x3C67B4; // 379AE3
 	DWORD a6F37A968 = dwGameDll + 0x3C9D6A;	// 379EE8
 
-	a16F088 = (DWORD)GetProcAddress(GetModuleHandle("Storm.dll"), (LPCSTR)0x191);
 	a3000AC = 1;
 
-	DWORD dwOldProtection = NULL;
-
-	{
-		VirtualProtect((LPVOID)a6F37A563, 5, PAGE_EXECUTE_READWRITE, &dwOldProtection);
-		BYTE *p = reinterpret_cast<BYTE *>(a6F37A563);
-		*p = 0xE8;
-		p += 5;
-		int x = (int)f001527C0 - (int)p;
-		p -= 5;
-		*reinterpret_cast<DWORD *>(p + 1) = x;
-		VirtualProtect((LPVOID)a6F37A563, 5, dwOldProtection, NULL);
-	}
-
-	{
-		VirtualProtect((LPVOID)a6F37A968, 5, PAGE_EXECUTE_READWRITE, &dwOldProtection);
-		BYTE *p = reinterpret_cast<BYTE *>(a6F37A968);
-		*p = 0xE8;
-		p += 5;
-		int x = (int)f00152930 - (int)p;
-		p -= 5;
-		*reinterpret_cast<DWORD *>(p + 1) = x;
-		VirtualProtect((LPVOID)a6F37A968, 5, dwOldProtection, NULL);
-	}
+	PatchCallRel32(a6F37A563, (const void *)f001527C0);
+	PatchCallRel32(a6F37A968, (const void *)f00152930);
 }
 
 void __declspec(naked) f00152750()

@@ -8,6 +8,14 @@ namespace Cirnix.Memory
 {
     internal static class NativeMethods
     {
+        internal const uint PROCESS_VM_OPERATION = 0x0008;
+        internal const uint PROCESS_VM_READ = 0x0010;
+        internal const uint PROCESS_VM_WRITE = 0x0020;
+        internal const uint PROCESS_QUERY_INFORMATION = 0x0400;
+        internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        internal const uint PROCESS_ACCESS_PRIMARY = PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION; // 0x0438
+        internal const uint PROCESS_ACCESS_FALLBACK = PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_LIMITED_INFORMATION; // 0x1038
+
         [DllImport("psapi", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool EmptyWorkingSet
@@ -32,6 +40,17 @@ namespace Cirnix.Memory
             [In]IntPtr hProcess,
             [In]IntPtr lpBaseAddress,
             [Out]byte[] lpBuffer,
+            [In]int dwSize,
+            [Out]out int lpNumberOfBytesRead
+        );
+
+        [DllImport("kernel32", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool ReadProcessMemory
+        (
+            [In]IntPtr hProcess,
+            [In]IntPtr lpBaseAddress,
+            [In]IntPtr lpBuffer,
             [In]int dwSize,
             [Out]out int lpNumberOfBytesRead
         );
@@ -97,12 +116,12 @@ namespace Cirnix.Memory
         );
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern int VirtualQueryEx
+        internal static extern UIntPtr VirtualQueryEx
         (
             IntPtr hProcess,
             IntPtr lpAddress,
             out MEMORY_BASIC_INFORMATION lpBuffer,
-            int dwLength
+            UIntPtr dwLength
         );
     }
 }

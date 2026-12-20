@@ -1,5 +1,4 @@
 ﻿using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -21,33 +20,90 @@ namespace Cirnix.Global
             }
         }
 
-        private static BackgroundWorker MailAsyncSender;
+        private static int _isBusy;
+        private static SynchronizationContext _uiContext;
 
         internal static void Init()
         {
-            MailAsyncSender = new BackgroundWorker();
-            MailAsyncSender.DoWork += MailAsyncSender_DoWork;
+            if (_uiContext == null && SynchronizationContext.Current != null)
+                _uiContext = SynchronizationContext.Current;
         }
 
-        private static void MailAsyncSender_DoWork(object sender, DoWorkEventArgs e)
+        public static void SetUiContext(SynchronizationContext context)
         {
-            // Global Exception Catcher
-            Exception ex = ((ExceptionSendState)e.Argument).ex;
-            if (ex is FileLoadException || ex is BadImageFormatException)
+            if (context != null)
+                _uiContext = context;
+        }
+
+        private static void RunOnUiThread(Action action)
+        {
+            if (action == null) return;
+            SynchronizationContext ctx = _uiContext;
+            if (ctx != null && SynchronizationContext.Current != ctx)
             {
-                MetroDialog.OK("백신에 의해 차단됨", "필요한 파일을 불러올 수 없었습니다.\n백신에서 허용 처리나 예외 설정을 해주세요.");
-                Application.Exit();
+                try
+                {
+                    ctx.Post(_ =>
+                    {
+                        try { action(); } catch { }
+                    }, null);
+                    return;
+                }
+                catch { }
             }
-            else if (ex is MissingMethodException)
+
+            try
             {
-                MetroDialog.OK("필요한 프로그램이 설치되지 않음", ".NET Framework 4.6.2 가 설치되어 있지 않습니다.\n확인을 누르면 치르닉스가 종료되면서 다운로드 페이지로 갑니다.");
-                Process.Start("https://www.microsoft.com/ko-kr/download/confirmation.aspx?id=53345");
-                Globals.ProgramShutDown.Invoke();
-                Application.Exit();
+                if (Application.OpenForms.Count > 0)
+                {
+                    Form form = Application.OpenForms[0];
+                    if (form != null && !form.IsDisposed && form.IsHandleCreated && form.InvokeRequired)
+                    {
+                        form.BeginInvoke(action);
+                        return;
+                    }
+                }
             }
-            else
+            catch { }
+
+            try { action(); } catch { }
+        }
+
+        private static void HandleException(Exception ex)
+        {
+            try
             {
-                File.AppendAllLines($"{Globals.ResourcePath}\\CirnixError.log", new string[] { ex.GetType().Name, ex.Message, ex.StackTrace });
+                if (ex is FileLoadException || ex is BadImageFormatException)
+                {
+                    RunOnUiThread(() =>
+                    {
+                        MetroDialog.OK(Locale.T("Exception.AntivirusTitle"), Locale.T("Exception.AntivirusMsg"));
+                        Application.Exit();
+                    });
+                }
+                else if (ex is MissingMethodException)
+                {
+                    RunOnUiThread(() =>
+                    {
+                        MetroDialog.OK(Locale.T("Exception.DotNetMissingTitle"), Locale.T("Exception.DotNetMissingMsg"));
+                        try
+                        {
+                            Process.Start("https://dotnet.microsoft.com/en-us/download/dotnet-framework/net462");
+                        }
+                        catch { }
+                        Globals.ProgramShutDown?.Invoke();
+                        Application.Exit();
+                    });
+                }
+                else
+                {
+                    LogManager.Write($"{ex.GetType().Name}: {ex.Message}\r\n{ex.StackTrace}");
+                }
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _isBusy, 0);
             }
         }
 
@@ -55,14 +111,19 @@ namespace Cirnix.Global
         {
             ExceptionSendAsync(e.Exception);
         }
+
         internal static void Application_UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
             if (e.ExceptionObject is Exception ex) ExceptionSendAsync(ex);
         }
+
         public static void ExceptionSendAsync(Exception ex, bool IsSendSettingDump = false)
         {
-            if (MailAsyncSender.IsBusy) return;
-            MailAsyncSender.RunWorkerAsync(new ExceptionSendState(ex, IsSendSettingDump));
+            if (ex == null) return;
+            if (Interlocked.CompareExchange(ref _isBusy, 1, 0) != 0)
+                return;
+
+            ThreadPool.QueueUserWorkItem(_ => HandleException(ex));
         }
     }
 }
