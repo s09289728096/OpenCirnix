@@ -80,13 +80,20 @@
 //	}
 //}
 
-void Patch(DWORD dwBaseAddress, char *szData, int iSize)
+void Patch(DWORD dwBaseAddress, const char *szData, int iSize)
 {
-	DWORD dwOldProtection = NULL;
-	
-	VirtualProtect((LPVOID)dwBaseAddress, iSize, PAGE_EXECUTE_READWRITE, &dwOldProtection);
-	CopyMemory((LPVOID)dwBaseAddress, szData, iSize);
-	VirtualProtect((LPVOID)dwBaseAddress, iSize, dwOldProtection, NULL);
+	if (dwBaseAddress == 0 || szData == NULL || iSize <= 0)
+		return;
+
+	DWORD dwOldProtection = 0;
+	if (!VirtualProtect((LPVOID)dwBaseAddress, static_cast<SIZE_T>(iSize), PAGE_EXECUTE_READWRITE, &dwOldProtection))
+		return;
+
+	CopyMemory((LPVOID)dwBaseAddress, szData, static_cast<SIZE_T>(iSize));
+
+	DWORD dwRestoreProtection = 0;
+	VirtualProtect((LPVOID)dwBaseAddress, static_cast<SIZE_T>(iSize), dwOldProtection, &dwRestoreProtection);
+	FlushInstructionCache(GetCurrentProcess(), (LPCVOID)dwBaseAddress, static_cast<SIZE_T>(iSize));
 }
 
 //std::vector<waroffsetdata> offsetslist;
@@ -145,36 +152,120 @@ void Patch(DWORD dwBaseAddress, char *szData, int iSize)
 //	return TRUE;
 //}
 
+static bool Utf8ToWide(const char *src, wchar_t *dst, size_t dstCap)
+{
+	if (src == NULL || dst == NULL || dstCap == 0)
+		return false;
+
+	int written = MultiByteToWideChar(CP_UTF8, 0, src, -1, dst, static_cast<int>(dstCap));
+	if (written <= 0)
+	{
+		dst[0] = L'\0';
+		return false;
+	}
+
+	return true;
+}
+
+void ResolveIniPath(HMODULE hModule)
+{
+	const wchar_t *kFallback = L".\\Cirnix.ini";
+	const wchar_t *kIniName = L"Cirnix.ini";
+	wcscpy_s(g_IniPathW, _countof(g_IniPathW), kFallback);
+
+	if (hModule == NULL)
+		return;
+
+	wchar_t modulePath[MAX_PATH] = {};
+	DWORD len = GetModuleFileNameW(hModule, modulePath, _countof(modulePath));
+	if (len == 0 || len >= _countof(modulePath))
+		return;
+
+	wchar_t *lastSlash = wcsrchr(modulePath, L'\\');
+	wchar_t *lastFwdSlash = wcsrchr(modulePath, L'/');
+	if (lastFwdSlash != NULL && (lastSlash == NULL || lastFwdSlash > lastSlash))
+		lastSlash = lastFwdSlash;
+
+	if (lastSlash == NULL)
+		return;
+
+	const size_t dirLen = static_cast<size_t>((lastSlash - modulePath) + 1);
+	const size_t iniNameLen = wcslen(kIniName);
+	if (dirLen + iniNameLen + 1 > _countof(g_IniPathW))
+		return;
+
+	wmemcpy(g_IniPathW, modulePath, dirLen);
+	wmemcpy(g_IniPathW + dirLen, kIniName, iniNameLen + 1);
+}
+
 void SettingInitialize()
 {
-	if (FileExists(".\\Cirnix.ini"))
+	if (FileExists(g_IniPathW))
 		return;
-	
+
 	SettingSet("Mana Bar", "0");
 	SettingSet("Show AS & MS in Number", "0");
 	//SettingSet("Show HP & MP Regen", "0");
 }
 
-void SettingSet(char *szKey, char *szValue)
+void SettingSet(const char *szKey, const char *szValue)
 {
-	WritePrivateProfileString("Cirnix", szKey, szValue, ".\\Cirnix.ini");
+	wchar_t wKey[128] = {};
+	wchar_t wValue[256] = {};
+	if (!Utf8ToWide(szKey, wKey, _countof(wKey)) || !Utf8ToWide(szValue, wValue, _countof(wValue)))
+		return;
+
+	WritePrivateProfileStringW(L"Cirnix", wKey, wValue, g_IniPathW);
 }
 
-bool SettingGet(char *szKey)
+bool SettingGet(const char *szKey)
 {
-	return GetPrivateProfileInt("Cirnix", szKey, 0, ".\\Cirnix.ini") == 1;
+	wchar_t wKey[128] = {};
+	if (!Utf8ToWide(szKey, wKey, _countof(wKey)))
+		return false;
+
+	return GetPrivateProfileIntW(L"Cirnix", wKey, 0, g_IniPathW) == 1;
 }
 
-bool FileExists(char *szFile)
+void SettingGetLanguage(char *outLang, size_t outCap)
 {
-  FILE *pFile;
-  fopen_s(&pFile, szFile, "r");
+	if (outLang == NULL || outCap == 0)
+		return;
 
-  if (pFile != NULL)
-  {
-	  fclose(pFile);
-	  return true;
-  }
+	const char *kDefault = "zh-TW";
+	if (outCap < 6)
+	{
+		outLang[0] = '\0';
+		return;
+	}
 
-  return false;
+	wchar_t wLang[64] = {};
+	GetPrivateProfileStringW(L"Cirnix", L"Language", L"zh-TW", wLang, _countof(wLang), g_IniPathW);
+
+	wchar_t *start = wLang;
+	while (*start == L' ' || *start == L'\t')
+		++start;
+	size_t len = wcslen(start);
+	while (len > 0 && (start[len - 1] == L' ' || start[len - 1] == L'\t'))
+	{
+		start[len - 1] = L'\0';
+		--len;
+	}
+
+	const char *canonical = kDefault;
+	if (_wcsicmp(start, L"zh-CN") == 0)
+		canonical = "zh-CN";
+	else if (_wcsicmp(start, L"ko-KR") == 0)
+		canonical = "ko-KR";
+
+	strcpy_s(outLang, outCap, canonical);
+}
+
+bool FileExists(const wchar_t *szFile)
+{
+	if (szFile == NULL || szFile[0] == L'\0')
+		return false;
+
+	DWORD attrs = GetFileAttributesW(szFile);
+	return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }

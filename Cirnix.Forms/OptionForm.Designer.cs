@@ -15,9 +15,13 @@ namespace Cirnix.Forms
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                UnsubscribeLocale();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -146,11 +150,9 @@ namespace Cirnix.Forms
             this.TB_ChatMacro = new MetroFramework.Controls.MetroTextBox();
             this.GB_SmartKey = new System.Windows.Forms.GroupBox();
             this.GB_SmartKeyPrevention = new System.Windows.Forms.GroupBox();
-            this.RB_Prev4 = new System.Windows.Forms.RadioButton();
-            this.RB_Prev2 = new System.Windows.Forms.RadioButton();
+            this.CB_BlockSpace = new System.Windows.Forms.CheckBox();
+            this.CB_BlockEsc = new System.Windows.Forms.CheckBox();
             this.Label_ClickPrevention = new System.Windows.Forms.Label();
-            this.RB_Prev3 = new System.Windows.Forms.RadioButton();
-            this.RB_Prev1 = new System.Windows.Forms.RadioButton();
             this.Qbutton = new MetroFramework.Controls.MetroButton();
             this.Wbutton = new MetroFramework.Controls.MetroButton();
             this.Ebutton = new MetroFramework.Controls.MetroButton();
@@ -190,7 +192,7 @@ namespace Cirnix.Forms
             this.banlistview = new System.Windows.Forms.ListView();
             this.ID = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.IP = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
-            this.사유 = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
+            this.ReasonColumn = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
             this.metroTabPage1 = new MetroFramework.Controls.MetroTabPage();
             this.BTN_HotKeyDebug = new System.Windows.Forms.Button();
             this.GB_ChatFrequency = new System.Windows.Forms.GroupBox();
@@ -220,6 +222,15 @@ namespace Cirnix.Forms
             this.RB_Help3 = new System.Windows.Forms.RadioButton();
             this.RB_Help1 = new System.Windows.Forms.RadioButton();
             this.TB_Help = new System.Windows.Forms.TextBox();
+            this.LanguageTab = new MetroFramework.Controls.MetroTabPage();
+            this.Label_MixLangNotice = new System.Windows.Forms.Label();
+            this.GB_Language = new System.Windows.Forms.GroupBox();
+            this.Label_CurrentLangInfo = new System.Windows.Forms.Label();
+            this.BTN_LangAuto = new System.Windows.Forms.Button();
+            this.RB_Lang_koKR = new System.Windows.Forms.RadioButton();
+            this.RB_Lang_zhCN = new System.Windows.Forms.RadioButton();
+            this.RB_Lang_zhTW = new System.Windows.Forms.RadioButton();
+            this.Label_LanguageDesc = new System.Windows.Forms.Label();
             this.Toggle_CommandHide = new MetroFramework.Controls.MetroToggle();
             this.Label_Title = new System.Windows.Forms.Label();
             this.CommandHideText = new System.Windows.Forms.Label();
@@ -259,6 +270,8 @@ namespace Cirnix.Forms
             this.GB_ChatFrequency.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.Number_ChatFrequency)).BeginInit();
             this.metroTabPage2.SuspendLayout();
+            this.LanguageTab.SuspendLayout();
+            this.GB_Language.SuspendLayout();
             this.SuspendLayout();
             // 
             // MainTabControl
@@ -269,6 +282,8 @@ namespace Cirnix.Forms
             this.MainTabControl.Controls.Add(this.BanList);
             this.MainTabControl.Controls.Add(this.metroTabPage1);
             this.MainTabControl.Controls.Add(this.metroTabPage2);
+            this.MainTabControl.Controls.Add(this.LanguageTab);
+            this.MainTabControl.FontSize = MetroFramework.MetroTabControlSize.Small;
             this.MainTabControl.Location = new System.Drawing.Point(10, 30);
             this.MainTabControl.Name = "MainTabControl";
             this.MainTabControl.SelectedIndex = 2;
@@ -299,7 +314,7 @@ namespace Cirnix.Forms
             this.War3SettingTab.Name = "War3SettingTab";
             this.War3SettingTab.Size = new System.Drawing.Size(632, 235);
             this.War3SettingTab.TabIndex = 2;
-            this.War3SettingTab.Text = "魔獸爭霸";
+            this.War3SettingTab.Text = "";
             this.War3SettingTab.VerticalScrollbarBarColor = true;
             this.War3SettingTab.VerticalScrollbarHighlightOnWheel = false;
             this.War3SettingTab.VerticalScrollbarSize = 10;
@@ -319,7 +334,7 @@ namespace Cirnix.Forms
             this.GB_MixFile.Size = new System.Drawing.Size(165, 225);
             this.GB_MixFile.TabIndex = 72;
             this.GB_MixFile.TabStop = false;
-            this.GB_MixFile.Text = "Mix 文件";
+            this.GB_MixFile.Text = "";
             // 
             // label1
             // 
@@ -329,7 +344,7 @@ namespace Cirnix.Forms
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(155, 52);
             this.label1.TabIndex = 80;
-            this.label1.Text = "Mix 檔案變更時需要重新啟動魔獸爭霸後才會進行套用";
+            this.label1.Text = "";
             this.label1.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // BTN_InstallPath
@@ -389,7 +404,7 @@ namespace Cirnix.Forms
             this.GB_Manabar.Size = new System.Drawing.Size(155, 45);
             this.GB_Manabar.TabIndex = 76;
             this.GB_Manabar.TabStop = false;
-            this.GB_Manabar.Text = "魔力槽顯示";
+            this.GB_Manabar.Text = "";
             // 
             // RB_DisableManabar
             // 
@@ -401,7 +416,7 @@ namespace Cirnix.Forms
             this.RB_DisableManabar.Size = new System.Drawing.Size(73, 25);
             this.RB_DisableManabar.TabIndex = 80;
             this.RB_DisableManabar.TabStop = true;
-            this.RB_DisableManabar.Text = "關閉";
+            this.RB_DisableManabar.Text = "";
             this.RB_DisableManabar.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_DisableManabar.UseVisualStyleBackColor = true;
             // 
@@ -413,7 +428,7 @@ namespace Cirnix.Forms
             this.RB_EnableManabar.Name = "RB_EnableManabar";
             this.RB_EnableManabar.Size = new System.Drawing.Size(73, 25);
             this.RB_EnableManabar.TabIndex = 79;
-            this.RB_EnableManabar.Text = "開啟";
+            this.RB_EnableManabar.Text = "";
             this.RB_EnableManabar.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_EnableManabar.UseVisualStyleBackColor = true;
             this.RB_EnableManabar.CheckedChanged += new System.EventHandler(this.RB_EnableManabar_CheckedChanged);
@@ -430,7 +445,7 @@ namespace Cirnix.Forms
             this.GB_SpeenNumberize.Size = new System.Drawing.Size(155, 45);
             this.GB_SpeenNumberize.TabIndex = 75;
             this.GB_SpeenNumberize.TabStop = false;
-            this.GB_SpeenNumberize.Text = "將速度變更為數字顯示";
+            this.GB_SpeenNumberize.Text = "";
             // 
             // RB_DisableSpeedNumberize
             // 
@@ -442,7 +457,7 @@ namespace Cirnix.Forms
             this.RB_DisableSpeedNumberize.Size = new System.Drawing.Size(73, 25);
             this.RB_DisableSpeedNumberize.TabIndex = 78;
             this.RB_DisableSpeedNumberize.TabStop = true;
-            this.RB_DisableSpeedNumberize.Text = "關閉";
+            this.RB_DisableSpeedNumberize.Text = "";
             this.RB_DisableSpeedNumberize.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_DisableSpeedNumberize.UseVisualStyleBackColor = true;
             // 
@@ -454,7 +469,7 @@ namespace Cirnix.Forms
             this.RB_EnableSpeedNumberize.Name = "RB_EnableSpeedNumberize";
             this.RB_EnableSpeedNumberize.Size = new System.Drawing.Size(73, 25);
             this.RB_EnableSpeedNumberize.TabIndex = 77;
-            this.RB_EnableSpeedNumberize.Text = "開啟";
+            this.RB_EnableSpeedNumberize.Text = "";
             this.RB_EnableSpeedNumberize.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_EnableSpeedNumberize.UseVisualStyleBackColor = true;
             this.RB_EnableSpeedNumberize.CheckedChanged += new System.EventHandler(this.RB_EnableSpeedNumberize_CheckedChanged);
@@ -467,7 +482,7 @@ namespace Cirnix.Forms
             this.BTN_UninstallMix.Name = "BTN_UninstallMix";
             this.BTN_UninstallMix.Size = new System.Drawing.Size(75, 25);
             this.BTN_UninstallMix.TabIndex = 74;
-            this.BTN_UninstallMix.Text = "移除";
+            this.BTN_UninstallMix.Text = "";
             this.BTN_UninstallMix.UseVisualStyleBackColor = true;
             this.BTN_UninstallMix.Click += new System.EventHandler(this.BTN_UninstallMix_Click);
             // 
@@ -479,7 +494,7 @@ namespace Cirnix.Forms
             this.BTN_InstallMix.Name = "BTN_InstallMix";
             this.BTN_InstallMix.Size = new System.Drawing.Size(75, 25);
             this.BTN_InstallMix.TabIndex = 73;
-            this.BTN_InstallMix.Text = "安裝";
+            this.BTN_InstallMix.Text = "";
             this.BTN_InstallMix.UseVisualStyleBackColor = true;
             this.BTN_InstallMix.Click += new System.EventHandler(this.BTN_InstallMix_Click);
             // 
@@ -491,7 +506,7 @@ namespace Cirnix.Forms
             this.Label_CheatMapCheck.Name = "Label_CheatMapCheck";
             this.Label_CheatMapCheck.Size = new System.Drawing.Size(151, 17);
             this.Label_CheatMapCheck.TabIndex = 71;
-            this.Label_CheatMapCheck.Text = "下載地圖時自動檢查作弊";
+            this.Label_CheatMapCheck.Text = "";
             this.Label_CheatMapCheck.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Toggle_CheatMapCheck
@@ -516,7 +531,7 @@ namespace Cirnix.Forms
             this.Label_ChannelChatViewer.RightToLeft = System.Windows.Forms.RightToLeft.No;
             this.Label_ChannelChatViewer.Size = new System.Drawing.Size(167, 15);
             this.Label_ChannelChatViewer.TabIndex = 69;
-            this.Label_ChannelChatViewer.Text = "在房間列表中顯示頻道聊天";
+            this.Label_ChannelChatViewer.Text = "";
             this.Label_ChannelChatViewer.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // Toggle_ChannelChatViewer
@@ -540,7 +555,7 @@ namespace Cirnix.Forms
             this.Label_War3FixClipboard.Name = "Label_War3FixClipboard";
             this.Label_War3FixClipboard.Size = new System.Drawing.Size(148, 15);
             this.Label_War3FixClipboard.TabIndex = 67;
-            this.Label_War3FixClipboard.Text = "剪貼簿格式自動轉換";
+            this.Label_War3FixClipboard.Text = "";
             this.Label_War3FixClipboard.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Label_HpCommandAuto
@@ -551,7 +566,7 @@ namespace Cirnix.Forms
             this.Label_HpCommandAuto.Name = "Label_HpCommandAuto";
             this.Label_HpCommandAuto.Size = new System.Drawing.Size(151, 15);
             this.Label_HpCommandAuto.TabIndex = 62;
-            this.Label_HpCommandAuto.Text = "!Hp 自動使用";
+            this.Label_HpCommandAuto.Text = "";
             this.Label_HpCommandAuto.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // GB_ScreenShot
@@ -568,7 +583,7 @@ namespace Cirnix.Forms
             this.GB_ScreenShot.Size = new System.Drawing.Size(219, 52);
             this.GB_ScreenShot.TabIndex = 54;
             this.GB_ScreenShot.TabStop = false;
-            this.GB_ScreenShot.Text = "截圖";
+            this.GB_ScreenShot.Text = "";
             // 
             // Combo_ScreenShotExtension
             // 
@@ -621,7 +636,7 @@ namespace Cirnix.Forms
             this.Label_RemoveOriginal.Name = "Label_RemoveOriginal";
             this.Label_RemoveOriginal.Size = new System.Drawing.Size(83, 15);
             this.Label_RemoveOriginal.TabIndex = 66;
-            this.Label_RemoveOriginal.Text = "刪除原始檔";
+            this.Label_RemoveOriginal.Text = "";
             this.Label_RemoveOriginal.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Label_AutoConvert
@@ -632,7 +647,7 @@ namespace Cirnix.Forms
             this.Label_AutoConvert.Name = "Label_AutoConvert";
             this.Label_AutoConvert.Size = new System.Drawing.Size(83, 15);
             this.Label_AutoConvert.TabIndex = 65;
-            this.Label_AutoConvert.Text = "自動轉換";
+            this.Label_AutoConvert.Text = "";
             this.Label_AutoConvert.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // GB_Host
@@ -649,7 +664,7 @@ namespace Cirnix.Forms
             this.GB_Host.Size = new System.Drawing.Size(219, 60);
             this.GB_Host.TabIndex = 52;
             this.GB_Host.TabStop = false;
-            this.GB_Host.Text = "房主";
+            this.GB_Host.Text = "";
             // 
             // BTN_HostApply
             // 
@@ -659,7 +674,7 @@ namespace Cirnix.Forms
             this.BTN_HostApply.Name = "BTN_HostApply";
             this.BTN_HostApply.Size = new System.Drawing.Size(37, 47);
             this.BTN_HostApply.TabIndex = 72;
-            this.BTN_HostApply.Text = "套用";
+            this.BTN_HostApply.Text = "";
             this.BTN_HostApply.UseVisualStyleBackColor = true;
             this.BTN_HostApply.Click += new System.EventHandler(this.DelayApplyBTN_Click);
             // 
@@ -701,7 +716,7 @@ namespace Cirnix.Forms
             this.Label_GameDelay.Name = "Label_GameDelay";
             this.Label_GameDelay.Size = new System.Drawing.Size(140, 22);
             this.Label_GameDelay.TabIndex = 59;
-            this.Label_GameDelay.Text = "遊戲延遲設定";
+            this.Label_GameDelay.Text = "";
             this.Label_GameDelay.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Label_GameStartDelay
@@ -712,7 +727,7 @@ namespace Cirnix.Forms
             this.Label_GameStartDelay.Name = "Label_GameStartDelay";
             this.Label_GameStartDelay.Size = new System.Drawing.Size(140, 22);
             this.Label_GameStartDelay.TabIndex = 61;
-            this.Label_GameStartDelay.Text = "開始等待時間";
+            this.Label_GameStartDelay.Text = "";
             this.Label_GameStartDelay.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Toggle_War3FixClipboard
@@ -755,7 +770,7 @@ namespace Cirnix.Forms
             this.GroupBox_MemoryOptimization.Size = new System.Drawing.Size(219, 53);
             this.GroupBox_MemoryOptimization.TabIndex = 51;
             this.GroupBox_MemoryOptimization.TabStop = false;
-            this.GroupBox_MemoryOptimization.Text = "記憶體最佳化";
+            this.GroupBox_MemoryOptimization.Text = "";
             // 
             // TB_MemoryOptimizationDelay
             // 
@@ -805,7 +820,7 @@ namespace Cirnix.Forms
             this.Label_MemoryOptimizationDelay.Name = "Label_MemoryOptimizationDelay";
             this.Label_MemoryOptimizationDelay.Size = new System.Drawing.Size(122, 15);
             this.Label_MemoryOptimizationDelay.TabIndex = 63;
-            this.Label_MemoryOptimizationDelay.Text = "分鐘自動執行";
+            this.Label_MemoryOptimizationDelay.Text = "";
             this.Label_MemoryOptimizationDelay.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Label_OutGameAutoMemoryOptimization
@@ -816,7 +831,7 @@ namespace Cirnix.Forms
             this.Label_OutGameAutoMemoryOptimization.Name = "Label_OutGameAutoMemoryOptimization";
             this.Label_OutGameAutoMemoryOptimization.Size = new System.Drawing.Size(146, 15);
             this.Label_OutGameAutoMemoryOptimization.TabIndex = 64;
-            this.Label_OutGameAutoMemoryOptimization.Text = "遊戲結束後自動執行";
+            this.Label_OutGameAutoMemoryOptimization.Text = "";
             this.Label_OutGameAutoMemoryOptimization.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // GB_Camera
@@ -835,7 +850,7 @@ namespace Cirnix.Forms
             this.GB_Camera.Size = new System.Drawing.Size(241, 202);
             this.GB_Camera.TabIndex = 58;
             this.GB_Camera.TabStop = false;
-            this.GB_Camera.Text = "視角";
+            this.GB_Camera.Text = "";
             // 
             // BTN_CameraPresetJurrasic
             // 
@@ -845,7 +860,7 @@ namespace Cirnix.Forms
             this.BTN_CameraPresetJurrasic.Name = "BTN_CameraPresetJurrasic";
             this.BTN_CameraPresetJurrasic.Size = new System.Drawing.Size(48, 22);
             this.BTN_CameraPresetJurrasic.TabIndex = 72;
-            this.BTN_CameraPresetJurrasic.Text = "預設";
+            this.BTN_CameraPresetJurrasic.Text = "";
             this.BTN_CameraPresetJurrasic.UseVisualStyleBackColor = true;
             this.BTN_CameraPresetJurrasic.Click += new System.EventHandler(this.BTN_CameraPresetJurrasic_Click);
             // 
@@ -857,7 +872,7 @@ namespace Cirnix.Forms
             this.BTN_CameraReset.Name = "BTN_CameraReset";
             this.BTN_CameraReset.Size = new System.Drawing.Size(48, 22);
             this.BTN_CameraReset.TabIndex = 70;
-            this.BTN_CameraReset.Text = "重設";
+            this.BTN_CameraReset.Text = "";
             this.BTN_CameraReset.UseVisualStyleBackColor = true;
             this.BTN_CameraReset.Click += new System.EventHandler(this.CameraResetBTN_Click);
             // 
@@ -869,7 +884,7 @@ namespace Cirnix.Forms
             this.BTN_CameraApply.Name = "BTN_CameraApply";
             this.BTN_CameraApply.Size = new System.Drawing.Size(48, 22);
             this.BTN_CameraApply.TabIndex = 71;
-            this.BTN_CameraApply.Text = "套用";
+            this.BTN_CameraApply.Text = "";
             this.BTN_CameraApply.UseVisualStyleBackColor = true;
             this.BTN_CameraApply.Click += new System.EventHandler(this.CameraApplyBTN_Click);
             // 
@@ -943,7 +958,7 @@ namespace Cirnix.Forms
             this.RPGTab.Name = "RPGTab";
             this.RPGTab.Size = new System.Drawing.Size(632, 235);
             this.RPGTab.TabIndex = 0;
-            this.RPGTab.Text = "存檔";
+            this.RPGTab.Text = "";
             this.RPGTab.VerticalScrollbar = true;
             this.RPGTab.VerticalScrollbarBarColor = true;
             this.RPGTab.VerticalScrollbarHighlightOnWheel = false;
@@ -958,7 +973,7 @@ namespace Cirnix.Forms
             this.CB_AutoLoad.Name = "CB_AutoLoad";
             this.CB_AutoLoad.Size = new System.Drawing.Size(134, 19);
             this.CB_AutoLoad.TabIndex = 47;
-            this.CB_AutoLoad.Text = "遊戲開始時自動載入";
+            this.CB_AutoLoad.Text = "";
             this.CB_AutoLoad.UseVisualStyleBackColor = true;
             this.CB_AutoLoad.CheckedChanged += new System.EventHandler(this.CB_AutoLoad_CheckedChanged);
             // 
@@ -979,7 +994,7 @@ namespace Cirnix.Forms
             this.Label_CommandPreset.Name = "Label_CommandPreset";
             this.Label_CommandPreset.Size = new System.Drawing.Size(104, 20);
             this.Label_CommandPreset.TabIndex = 46;
-            this.Label_CommandPreset.Text = "預設命令";
+            this.Label_CommandPreset.Text = "";
             this.Label_CommandPreset.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // TabControl_CommandPreset
@@ -1003,7 +1018,7 @@ namespace Cirnix.Forms
             this.TP_CommandPreset1.Padding = new System.Windows.Forms.Padding(3);
             this.TP_CommandPreset1.Size = new System.Drawing.Size(188, 90);
             this.TP_CommandPreset1.TabIndex = 0;
-            this.TP_CommandPreset1.Text = "預設 1";
+            this.TP_CommandPreset1.Text = "";
             this.TP_CommandPreset1.UseVisualStyleBackColor = true;
             // 
             // TB_CommandPreset1
@@ -1023,7 +1038,7 @@ namespace Cirnix.Forms
             this.TP_CommandPreset2.Padding = new System.Windows.Forms.Padding(3);
             this.TP_CommandPreset2.Size = new System.Drawing.Size(188, 90);
             this.TP_CommandPreset2.TabIndex = 1;
-            this.TP_CommandPreset2.Text = "預設 2";
+            this.TP_CommandPreset2.Text = "";
             this.TP_CommandPreset2.UseVisualStyleBackColor = true;
             // 
             // TB_CommandPreset2
@@ -1043,7 +1058,7 @@ namespace Cirnix.Forms
             this.TP_CommandPreset3.Padding = new System.Windows.Forms.Padding(3);
             this.TP_CommandPreset3.Size = new System.Drawing.Size(188, 90);
             this.TP_CommandPreset3.TabIndex = 2;
-            this.TP_CommandPreset3.Text = "預設 3";
+            this.TP_CommandPreset3.Text = "";
             this.TP_CommandPreset3.UseVisualStyleBackColor = true;
             // 
             // TB_CommandPreset3
@@ -1064,7 +1079,7 @@ namespace Cirnix.Forms
             this.CB_NoSavesReplaySave.Name = "CB_NoSavesReplaySave";
             this.CB_NoSavesReplaySave.Size = new System.Drawing.Size(170, 19);
             this.CB_NoSavesReplaySave.TabIndex = 44;
-            this.CB_NoSavesReplaySave.Text = "保存所有未保存的重播檔案";
+            this.CB_NoSavesReplaySave.Text = "";
             this.CB_NoSavesReplaySave.UseVisualStyleBackColor = true;
             this.CB_NoSavesReplaySave.CheckedChanged += new System.EventHandler(this.NoSavesReplaySave_CheckedChanged);
             // 
@@ -1077,7 +1092,7 @@ namespace Cirnix.Forms
             this.CB_SavesReplayAutoSave.Name = "CB_SavesReplayAutoSave";
             this.CB_SavesReplayAutoSave.Size = new System.Drawing.Size(194, 19);
             this.CB_SavesReplayAutoSave.TabIndex = 43;
-            this.CB_SavesReplayAutoSave.Text = "儲存時，同時自動儲存重播檔案";
+            this.CB_SavesReplayAutoSave.Text = "";
             this.CB_SavesReplayAutoSave.UseVisualStyleBackColor = true;
             this.CB_SavesReplayAutoSave.CheckedChanged += new System.EventHandler(this.SavesReplayAutoSave_CheckedChanged);
             // 
@@ -1090,7 +1105,7 @@ namespace Cirnix.Forms
             this.CB_NewMapSaveFileAuto.Name = "CB_NewMapSaveFileAuto";
             this.CB_NewMapSaveFileAuto.Size = new System.Drawing.Size(134, 19);
             this.CB_NewMapSaveFileAuto.TabIndex = 42;
-            this.CB_NewMapSaveFileAuto.Text = "自動偵測新地圖存檔";
+            this.CB_NewMapSaveFileAuto.Text = "";
             this.CB_NewMapSaveFileAuto.UseVisualStyleBackColor = true;
             this.CB_NewMapSaveFileAuto.CheckedChanged += new System.EventHandler(this.NewMapSaveFileAutoSense_CheckedChanged);
             // 
@@ -1118,7 +1133,7 @@ namespace Cirnix.Forms
             this.BTN_Refresh.Name = "BTN_Refresh";
             this.BTN_Refresh.Size = new System.Drawing.Size(122, 29);
             this.BTN_Refresh.TabIndex = 59;
-            this.BTN_Refresh.Text = "更新";
+            this.BTN_Refresh.Text = "";
             this.BTN_Refresh.UseVisualStyleBackColor = true;
             this.BTN_Refresh.Click += new System.EventHandler(this.BTN_Refresh_Click);
             // 
@@ -1129,7 +1144,7 @@ namespace Cirnix.Forms
             this.Label_HeroList.Name = "Label_HeroList";
             this.Label_HeroList.Size = new System.Drawing.Size(120, 30);
             this.Label_HeroList.TabIndex = 42;
-            this.Label_HeroList.Text = "存檔列表";
+            this.Label_HeroList.Text = "";
             this.Label_HeroList.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // Label_RPGList
@@ -1139,7 +1154,7 @@ namespace Cirnix.Forms
             this.Label_RPGList.Name = "Label_RPGList";
             this.Label_RPGList.Size = new System.Drawing.Size(120, 30);
             this.Label_RPGList.TabIndex = 42;
-            this.Label_RPGList.Text = "RPG 列表";
+            this.Label_RPGList.Text = "";
             this.Label_RPGList.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // groupBox4
@@ -1156,7 +1171,7 @@ namespace Cirnix.Forms
             this.groupBox4.Size = new System.Drawing.Size(176, 70);
             this.groupBox4.TabIndex = 42;
             this.groupBox4.TabStop = false;
-            this.groupBox4.Text = "存檔分類";
+            this.groupBox4.Text = "";
             // 
             // BTN_HeroFolder
             // 
@@ -1167,7 +1182,7 @@ namespace Cirnix.Forms
             this.BTN_HeroFolder.Name = "BTN_HeroFolder";
             this.BTN_HeroFolder.Size = new System.Drawing.Size(74, 25);
             this.BTN_HeroFolder.TabIndex = 60;
-            this.BTN_HeroFolder.Text = "開啟資料夾";
+            this.BTN_HeroFolder.Text = "";
             this.BTN_HeroFolder.UseVisualStyleBackColor = true;
             this.BTN_HeroFolder.Click += new System.EventHandler(this.BTN_HeroFolder_Click);
             // 
@@ -1179,7 +1194,7 @@ namespace Cirnix.Forms
             this.Label_HeroName.Name = "Label_HeroName";
             this.Label_HeroName.Size = new System.Drawing.Size(37, 19);
             this.Label_HeroName.TabIndex = 45;
-            this.Label_HeroName.Text = "名稱";
+            this.Label_HeroName.Text = "";
             // 
             // BTN_HeroDel
             // 
@@ -1190,7 +1205,7 @@ namespace Cirnix.Forms
             this.BTN_HeroDel.Name = "BTN_HeroDel";
             this.BTN_HeroDel.Size = new System.Drawing.Size(47, 25);
             this.BTN_HeroDel.TabIndex = 59;
-            this.BTN_HeroDel.Text = "刪除";
+            this.BTN_HeroDel.Text = "";
             this.BTN_HeroDel.UseVisualStyleBackColor = true;
             this.BTN_HeroDel.Click += new System.EventHandler(this.BTN_HeroDel_Click);
             // 
@@ -1203,7 +1218,7 @@ namespace Cirnix.Forms
             this.BTN_HeroAddMod.Name = "BTN_HeroAddMod";
             this.BTN_HeroAddMod.Size = new System.Drawing.Size(47, 25);
             this.BTN_HeroAddMod.TabIndex = 58;
-            this.BTN_HeroAddMod.Text = "增加";
+            this.BTN_HeroAddMod.Text = "";
             this.BTN_HeroAddMod.UseVisualStyleBackColor = true;
             this.BTN_HeroAddMod.Click += new System.EventHandler(this.BTN_HeroAddMod_Click);
             // 
@@ -1260,7 +1275,7 @@ namespace Cirnix.Forms
             this.groupBox3.Size = new System.Drawing.Size(176, 141);
             this.groupBox3.TabIndex = 41;
             this.groupBox3.TabStop = false;
-            this.groupBox3.Text = "RPG 設定";
+            this.groupBox3.Text = "";
             // 
             // BTN_RPGSetRegex
             // 
@@ -1271,7 +1286,7 @@ namespace Cirnix.Forms
             this.BTN_RPGSetRegex.Name = "BTN_RPGSetRegex";
             this.BTN_RPGSetRegex.Size = new System.Drawing.Size(168, 25);
             this.BTN_RPGSetRegex.TabIndex = 60;
-            this.BTN_RPGSetRegex.Text = "修改存檔格式";
+            this.BTN_RPGSetRegex.Text = "";
             this.BTN_RPGSetRegex.UseVisualStyleBackColor = true;
             this.BTN_RPGSetRegex.Click += new System.EventHandler(this.BTN_RPGSetRegex_Click);
             // 
@@ -1284,7 +1299,7 @@ namespace Cirnix.Forms
             this.BTN_RPGFolder.Name = "BTN_RPGFolder";
             this.BTN_RPGFolder.Size = new System.Drawing.Size(74, 25);
             this.BTN_RPGFolder.TabIndex = 57;
-            this.BTN_RPGFolder.Text = "開啟資料夾";
+            this.BTN_RPGFolder.Text = "";
             this.BTN_RPGFolder.UseVisualStyleBackColor = true;
             this.BTN_RPGFolder.Click += new System.EventHandler(this.BTN_RPGFolder_Click);
             // 
@@ -1297,7 +1312,7 @@ namespace Cirnix.Forms
             this.BTN_RPGDel.Name = "BTN_RPGDel";
             this.BTN_RPGDel.Size = new System.Drawing.Size(47, 25);
             this.BTN_RPGDel.TabIndex = 56;
-            this.BTN_RPGDel.Text = "刪除";
+            this.BTN_RPGDel.Text = "";
             this.BTN_RPGDel.UseVisualStyleBackColor = true;
             this.BTN_RPGDel.Click += new System.EventHandler(this.BTN_RPGDel_Click);
             // 
@@ -1310,7 +1325,7 @@ namespace Cirnix.Forms
             this.BTN_RPGAddMod.Name = "BTN_RPGAddMod";
             this.BTN_RPGAddMod.Size = new System.Drawing.Size(47, 25);
             this.BTN_RPGAddMod.TabIndex = 55;
-            this.BTN_RPGAddMod.Text = "增加";
+            this.BTN_RPGAddMod.Text = "";
             this.BTN_RPGAddMod.UseVisualStyleBackColor = true;
             this.BTN_RPGAddMod.Click += new System.EventHandler(this.BTN_RPGAddMod_Click);
             // 
@@ -1335,7 +1350,7 @@ namespace Cirnix.Forms
             this.Label_RPGPath.Name = "Label_RPGPath";
             this.Label_RPGPath.Size = new System.Drawing.Size(37, 19);
             this.Label_RPGPath.TabIndex = 44;
-            this.Label_RPGPath.Text = "中文";
+            this.Label_RPGPath.Text = "";
             // 
             // Label_RPGEN
             // 
@@ -1345,7 +1360,7 @@ namespace Cirnix.Forms
             this.Label_RPGEN.Name = "Label_RPGEN";
             this.Label_RPGEN.Size = new System.Drawing.Size(37, 19);
             this.Label_RPGEN.TabIndex = 43;
-            this.Label_RPGEN.Text = "英文";
+            this.Label_RPGEN.Text = "";
             // 
             // TB_RPGPath
             // 
@@ -1389,7 +1404,7 @@ namespace Cirnix.Forms
             this.Label_RPGKR.Name = "Label_RPGKR";
             this.Label_RPGKR.Size = new System.Drawing.Size(37, 19);
             this.Label_RPGKR.TabIndex = 42;
-            this.Label_RPGKR.Text = "韓文";
+            this.Label_RPGKR.Text = "";
             // 
             // TB_RPGEN
             // 
@@ -1466,7 +1481,7 @@ namespace Cirnix.Forms
             this.RPGListBox.Margin = new System.Windows.Forms.Padding(1);
             this.RPGListBox.Name = "RPGListBox";
             this.RPGListBox.Size = new System.Drawing.Size(120, 154);
-            this.RPGListBox.Sorted = true;
+            this.RPGListBox.Sorted = false;
             this.RPGListBox.TabIndex = 38;
             this.RPGListBox.SelectedIndexChanged += new System.EventHandler(this.RPGListBox_SelectedIndexChanged);
             // 
@@ -1478,7 +1493,7 @@ namespace Cirnix.Forms
             this.HeroListBox.Margin = new System.Windows.Forms.Padding(1);
             this.HeroListBox.Name = "HeroListBox";
             this.HeroListBox.Size = new System.Drawing.Size(120, 184);
-            this.HeroListBox.Sorted = true;
+            this.HeroListBox.Sorted = false;
             this.HeroListBox.TabIndex = 39;
             this.HeroListBox.SelectedIndexChanged += new System.EventHandler(this.HeroListBox_SelectedIndexChanged);
             // 
@@ -1495,7 +1510,7 @@ namespace Cirnix.Forms
             this.MacroTab.Name = "MacroTab";
             this.MacroTab.Size = new System.Drawing.Size(632, 233);
             this.MacroTab.TabIndex = 1;
-            this.MacroTab.Text = "巨集";
+            this.MacroTab.Text = "";
             this.MacroTab.VerticalScrollbarBarColor = true;
             this.MacroTab.VerticalScrollbarHighlightOnWheel = false;
             this.MacroTab.VerticalScrollbarSize = 10;
@@ -1519,7 +1534,7 @@ namespace Cirnix.Forms
             this.GB_AutoMouse.Size = new System.Drawing.Size(190, 80);
             this.GB_AutoMouse.TabIndex = 35;
             this.GB_AutoMouse.TabStop = false;
-            this.GB_AutoMouse.Text = "自動點擊";
+            this.GB_AutoMouse.Text = "";
             // 
             // Label_Border
             // 
@@ -1562,7 +1577,7 @@ namespace Cirnix.Forms
             this.Label_AutoRightMouseOn.Name = "Label_AutoRightMouseOn";
             this.Label_AutoRightMouseOn.Size = new System.Drawing.Size(50, 16);
             this.Label_AutoRightMouseOn.TabIndex = 98;
-            this.Label_AutoRightMouseOn.Text = "無";
+            this.Label_AutoRightMouseOn.Text = "";
             this.Label_AutoRightMouseOn.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // BTN_AutoRightMouseOn
@@ -1573,9 +1588,10 @@ namespace Cirnix.Forms
             this.BTN_AutoRightMouseOn.Name = "BTN_AutoRightMouseOn";
             this.BTN_AutoRightMouseOn.Size = new System.Drawing.Size(40, 20);
             this.BTN_AutoRightMouseOn.TabIndex = 97;
-            this.BTN_AutoRightMouseOn.Text = "右鍵";
+            this.BTN_AutoRightMouseOn.Text = "";
             this.BTN_AutoRightMouseOn.UseVisualStyleBackColor = true;
             this.BTN_AutoRightMouseOn.Click += new System.EventHandler(this.BTN_AutoRightMouseOn_Click);
+            this.BTN_AutoRightMouseOn.Leave += new System.EventHandler(this.BTN_AutoMouse_Leave);
             this.BTN_AutoRightMouseOn.PreviewKeyDown += new System.Windows.Forms.PreviewKeyDownEventHandler(this.AutoMouse_PreviewKeyDown);
             // 
             // Toggle_AutoMouse
@@ -1596,7 +1612,7 @@ namespace Cirnix.Forms
             this.Label_AutoMouseOff.Name = "Label_AutoMouseOff";
             this.Label_AutoMouseOff.Size = new System.Drawing.Size(50, 16);
             this.Label_AutoMouseOff.TabIndex = 96;
-            this.Label_AutoMouseOff.Text = "無";
+            this.Label_AutoMouseOff.Text = "";
             this.Label_AutoMouseOff.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // BTN_AutoMouseOff
@@ -1621,7 +1637,7 @@ namespace Cirnix.Forms
             this.Label_AutoLeftMouseOn.Name = "Label_AutoLeftMouseOn";
             this.Label_AutoLeftMouseOn.Size = new System.Drawing.Size(50, 16);
             this.Label_AutoLeftMouseOn.TabIndex = 94;
-            this.Label_AutoLeftMouseOn.Text = "無";
+            this.Label_AutoLeftMouseOn.Text = "";
             this.Label_AutoLeftMouseOn.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.Label_AutoLeftMouseOn.Click += new System.EventHandler(this.Label_AutoLeftMouseOn_Click);
             // 
@@ -1633,7 +1649,7 @@ namespace Cirnix.Forms
             this.BTN_AutoLeftMouseOn.Name = "BTN_AutoLeftMouseOn";
             this.BTN_AutoLeftMouseOn.Size = new System.Drawing.Size(40, 20);
             this.BTN_AutoLeftMouseOn.TabIndex = 93;
-            this.BTN_AutoLeftMouseOn.Text = "左鍵";
+            this.BTN_AutoLeftMouseOn.Text = "";
             this.BTN_AutoLeftMouseOn.UseVisualStyleBackColor = true;
             this.BTN_AutoLeftMouseOn.Click += new System.EventHandler(this.BTN_AutoLeftMouseOn_Click);
             this.BTN_AutoLeftMouseOn.Leave += new System.EventHandler(this.BTN_AutoMouse_Leave);
@@ -1663,7 +1679,7 @@ namespace Cirnix.Forms
             this.GB_ChatMacro.Size = new System.Drawing.Size(435, 80);
             this.GB_ChatMacro.TabIndex = 34;
             this.GB_ChatMacro.TabStop = false;
-            this.GB_ChatMacro.Text = "快速聊天";
+            this.GB_ChatMacro.Text = "";
             // 
             // Toggle_ChatMacro
             // 
@@ -1683,7 +1699,7 @@ namespace Cirnix.Forms
             this.Label_ChatHotkey.Name = "Label_ChatHotkey";
             this.Label_ChatHotkey.Size = new System.Drawing.Size(70, 17);
             this.Label_ChatHotkey.TabIndex = 92;
-            this.Label_ChatHotkey.Text = "無";
+            this.Label_ChatHotkey.Text = "";
             this.Label_ChatHotkey.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // BTN_SetChatHotkey
@@ -1694,7 +1710,7 @@ namespace Cirnix.Forms
             this.BTN_SetChatHotkey.Name = "BTN_SetChatHotkey";
             this.BTN_SetChatHotkey.Size = new System.Drawing.Size(87, 23);
             this.BTN_SetChatHotkey.TabIndex = 91;
-            this.BTN_SetChatHotkey.Text = "指定快捷鍵";
+            this.BTN_SetChatHotkey.Text = "";
             this.BTN_SetChatHotkey.UseVisualStyleBackColor = true;
             this.BTN_SetChatHotkey.Click += new System.EventHandler(this.BTN_SetChatHotkey_Click);
             this.BTN_SetChatHotkey.Leave += new System.EventHandler(this.BTN_SetChatHotkey_Leave);
@@ -1839,7 +1855,7 @@ namespace Cirnix.Forms
             this.Label_ChatMacro.Name = "Label_ChatMacro";
             this.Label_ChatMacro.Size = new System.Drawing.Size(37, 20);
             this.Label_ChatMacro.TabIndex = 49;
-            this.Label_ChatMacro.Text = "內容";
+            this.Label_ChatMacro.Text = "";
             this.Label_ChatMacro.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // TB_ChatMacro
@@ -1898,48 +1914,46 @@ namespace Cirnix.Forms
             this.GB_SmartKey.Size = new System.Drawing.Size(347, 142);
             this.GB_SmartKey.TabIndex = 32;
             this.GB_SmartKey.TabStop = false;
-            this.GB_SmartKey.Text = "智慧施法";
+            this.GB_SmartKey.Text = "";
             // 
             // GB_SmartKeyPrevention
             // 
-            this.GB_SmartKeyPrevention.Controls.Add(this.RB_Prev4);
-            this.GB_SmartKeyPrevention.Controls.Add(this.RB_Prev2);
+            this.GB_SmartKeyPrevention.Controls.Add(this.CB_BlockSpace);
+            this.GB_SmartKeyPrevention.Controls.Add(this.CB_BlockEsc);
             this.GB_SmartKeyPrevention.Controls.Add(this.Label_ClickPrevention);
-            this.GB_SmartKeyPrevention.Controls.Add(this.RB_Prev3);
-            this.GB_SmartKeyPrevention.Controls.Add(this.RB_Prev1);
             this.GB_SmartKeyPrevention.Location = new System.Drawing.Point(217, 0);
             this.GB_SmartKeyPrevention.Name = "GB_SmartKeyPrevention";
             this.GB_SmartKeyPrevention.Size = new System.Drawing.Size(130, 142);
             this.GB_SmartKeyPrevention.TabIndex = 47;
             this.GB_SmartKeyPrevention.TabStop = false;
             // 
-            // RB_Prev4
+            // CB_BlockSpace
             // 
-            this.RB_Prev4.Appearance = System.Windows.Forms.Appearance.Button;
-            this.RB_Prev4.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.RB_Prev4.Location = new System.Drawing.Point(5, 111);
-            this.RB_Prev4.Margin = new System.Windows.Forms.Padding(0);
-            this.RB_Prev4.Name = "RB_Prev4";
-            this.RB_Prev4.Size = new System.Drawing.Size(120, 25);
-            this.RB_Prev4.TabIndex = 87;
-            this.RB_Prev4.Text = "(未使用)";
-            this.RB_Prev4.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            this.RB_Prev4.UseVisualStyleBackColor = true;
-            this.RB_Prev4.CheckedChanged += new System.EventHandler(this.RB_Prev_CheckedChanged);
+            this.CB_BlockSpace.Appearance = System.Windows.Forms.Appearance.Button;
+            this.CB_BlockSpace.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.CB_BlockSpace.Location = new System.Drawing.Point(5, 72);
+            this.CB_BlockSpace.Margin = new System.Windows.Forms.Padding(0);
+            this.CB_BlockSpace.Name = "CB_BlockSpace";
+            this.CB_BlockSpace.Size = new System.Drawing.Size(120, 32);
+            this.CB_BlockSpace.TabIndex = 85;
+            this.CB_BlockSpace.Text = "";
+            this.CB_BlockSpace.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this.CB_BlockSpace.UseVisualStyleBackColor = true;
+            this.CB_BlockSpace.CheckedChanged += new System.EventHandler(this.CB_BlockSpace_CheckedChanged);
             // 
-            // RB_Prev2
+            // CB_BlockEsc
             // 
-            this.RB_Prev2.Appearance = System.Windows.Forms.Appearance.Button;
-            this.RB_Prev2.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.RB_Prev2.Location = new System.Drawing.Point(5, 49);
-            this.RB_Prev2.Margin = new System.Windows.Forms.Padding(0);
-            this.RB_Prev2.Name = "RB_Prev2";
-            this.RB_Prev2.Size = new System.Drawing.Size(120, 25);
-            this.RB_Prev2.TabIndex = 86;
-            this.RB_Prev2.Text = "停用ESC";
-            this.RB_Prev2.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            this.RB_Prev2.UseVisualStyleBackColor = true;
-            this.RB_Prev2.CheckedChanged += new System.EventHandler(this.RB_Prev_CheckedChanged);
+            this.CB_BlockEsc.Appearance = System.Windows.Forms.Appearance.Button;
+            this.CB_BlockEsc.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.CB_BlockEsc.Location = new System.Drawing.Point(5, 28);
+            this.CB_BlockEsc.Margin = new System.Windows.Forms.Padding(0);
+            this.CB_BlockEsc.Name = "CB_BlockEsc";
+            this.CB_BlockEsc.Size = new System.Drawing.Size(120, 32);
+            this.CB_BlockEsc.TabIndex = 84;
+            this.CB_BlockEsc.Text = "";
+            this.CB_BlockEsc.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this.CB_BlockEsc.UseVisualStyleBackColor = true;
+            this.CB_BlockEsc.CheckedChanged += new System.EventHandler(this.CB_BlockEsc_CheckedChanged);
             // 
             // Label_ClickPrevention
             // 
@@ -1949,36 +1963,8 @@ namespace Cirnix.Forms
             this.Label_ClickPrevention.Name = "Label_ClickPrevention";
             this.Label_ClickPrevention.Size = new System.Drawing.Size(71, 15);
             this.Label_ClickPrevention.TabIndex = 46;
-            this.Label_ClickPrevention.Text = "停用按鍵";
+            this.Label_ClickPrevention.Text = "";
             this.Label_ClickPrevention.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            // 
-            // RB_Prev3
-            // 
-            this.RB_Prev3.Appearance = System.Windows.Forms.Appearance.Button;
-            this.RB_Prev3.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.RB_Prev3.Location = new System.Drawing.Point(5, 80);
-            this.RB_Prev3.Margin = new System.Windows.Forms.Padding(0);
-            this.RB_Prev3.Name = "RB_Prev3";
-            this.RB_Prev3.Size = new System.Drawing.Size(120, 25);
-            this.RB_Prev3.TabIndex = 85;
-            this.RB_Prev3.Text = "停用Space";
-            this.RB_Prev3.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            this.RB_Prev3.UseVisualStyleBackColor = true;
-            this.RB_Prev3.CheckedChanged += new System.EventHandler(this.RB_Prev_CheckedChanged);
-            // 
-            // RB_Prev1
-            // 
-            this.RB_Prev1.Appearance = System.Windows.Forms.Appearance.Button;
-            this.RB_Prev1.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.RB_Prev1.Location = new System.Drawing.Point(5, 18);
-            this.RB_Prev1.Margin = new System.Windows.Forms.Padding(0);
-            this.RB_Prev1.Name = "RB_Prev1";
-            this.RB_Prev1.Size = new System.Drawing.Size(120, 25);
-            this.RB_Prev1.TabIndex = 84;
-            this.RB_Prev1.Text = "不使用";
-            this.RB_Prev1.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            this.RB_Prev1.UseVisualStyleBackColor = true;
-            this.RB_Prev1.CheckedChanged += new System.EventHandler(this.RB_Prev_CheckedChanged);
             // 
             // Qbutton
             // 
@@ -2160,7 +2146,7 @@ namespace Cirnix.Forms
             this.GB_KeyReMap.Size = new System.Drawing.Size(266, 142);
             this.GB_KeyReMap.TabIndex = 33;
             this.GB_KeyReMap.TabStop = false;
-            this.GB_KeyReMap.Text = "改鍵";
+            this.GB_KeyReMap.Text = "";
             this.GB_KeyReMap.Leave += new System.EventHandler(this.KeyReMap_Leave);
             // 
             // Key8Text
@@ -2171,7 +2157,7 @@ namespace Cirnix.Forms
             this.Key8Text.Name = "Key8Text";
             this.Key8Text.Size = new System.Drawing.Size(90, 18);
             this.Key8Text.TabIndex = 38;
-            this.Key8Text.Text = "按鍵8";
+            this.Key8Text.Text = "";
             this.Key8Text.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Key1Text
@@ -2182,7 +2168,7 @@ namespace Cirnix.Forms
             this.Key1Text.Name = "Key1Text";
             this.Key1Text.Size = new System.Drawing.Size(90, 18);
             this.Key1Text.TabIndex = 35;
-            this.Key1Text.Text = "按鍵1";
+            this.Key1Text.Text = "";
             this.Key1Text.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // Key5Text
@@ -2193,7 +2179,7 @@ namespace Cirnix.Forms
             this.Key5Text.Name = "Key5Text";
             this.Key5Text.Size = new System.Drawing.Size(90, 18);
             this.Key5Text.TabIndex = 37;
-            this.Key5Text.Text = "按鍵5";
+            this.Key5Text.Text = "";
             this.Key5Text.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Key4Text
@@ -2204,7 +2190,7 @@ namespace Cirnix.Forms
             this.Key4Text.Name = "Key4Text";
             this.Key4Text.Size = new System.Drawing.Size(90, 18);
             this.Key4Text.TabIndex = 36;
-            this.Key4Text.Text = "按鍵4";
+            this.Key4Text.Text = "";
             this.Key4Text.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // Toggle_KeyRemapping
@@ -2225,7 +2211,7 @@ namespace Cirnix.Forms
             this.Key2Text.Name = "Key2Text";
             this.Key2Text.Size = new System.Drawing.Size(90, 18);
             this.Key2Text.TabIndex = 36;
-            this.Key2Text.Text = "按鍵2";
+            this.Key2Text.Text = "";
             this.Key2Text.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // Key1
@@ -2262,7 +2248,7 @@ namespace Cirnix.Forms
             this.Key7Text.Name = "Key7Text";
             this.Key7Text.Size = new System.Drawing.Size(90, 18);
             this.Key7Text.TabIndex = 34;
-            this.Key7Text.Text = "按鍵7";
+            this.Key7Text.Text = "";
             this.Key7Text.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // Key4
@@ -2335,7 +2321,7 @@ namespace Cirnix.Forms
             this.BanList.Name = "BanList";
             this.BanList.Size = new System.Drawing.Size(632, 235);
             this.BanList.TabIndex = 5;
-            this.BanList.Text = "黑名單";
+            this.BanList.Text = "";
             this.BanList.VerticalScrollbarBarColor = true;
             this.BanList.VerticalScrollbarHighlightOnWheel = false;
             this.BanList.VerticalScrollbarSize = 10;
@@ -2346,7 +2332,7 @@ namespace Cirnix.Forms
             this.button2.Name = "button2";
             this.button2.Size = new System.Drawing.Size(75, 23);
             this.button2.TabIndex = 11;
-            this.button2.Text = "刪除";
+            this.button2.Text = "";
             this.button2.UseVisualStyleBackColor = true;
             this.button2.Click += new System.EventHandler(this.button2_Click);
             // 
@@ -2358,7 +2344,7 @@ namespace Cirnix.Forms
             this.label4.Name = "label4";
             this.label4.Size = new System.Drawing.Size(29, 12);
             this.label4.TabIndex = 10;
-            this.label4.Text = "原因";
+            this.label4.Text = "";
             // 
             // label3
             // 
@@ -2407,7 +2393,7 @@ namespace Cirnix.Forms
             this.button1.Name = "button1";
             this.button1.Size = new System.Drawing.Size(75, 23);
             this.button1.TabIndex = 3;
-            this.button1.Text = "增加";
+            this.button1.Text = "";
             this.button1.UseVisualStyleBackColor = true;
             this.button1.Click += new System.EventHandler(this.button1_Click);
             // 
@@ -2416,7 +2402,7 @@ namespace Cirnix.Forms
             this.banlistview.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
             this.ID,
             this.IP,
-            this.사유});
+            this.ReasonColumn});
             this.banlistview.FullRowSelect = true;
             this.banlistview.GridLines = true;
             this.banlistview.HideSelection = false;
@@ -2437,10 +2423,10 @@ namespace Cirnix.Forms
             this.IP.Text = "IP";
             this.IP.Width = 115;
             // 
-            // 사유
+            // ReasonColumn
             // 
-            this.사유.Text = "原因";
-            this.사유.Width = 213;
+            this.ReasonColumn.Text = "";
+            this.ReasonColumn.Width = 213;
             // 
             // metroTabPage1
             // 
@@ -2462,7 +2448,7 @@ namespace Cirnix.Forms
             this.metroTabPage1.Name = "metroTabPage1";
             this.metroTabPage1.Size = new System.Drawing.Size(632, 235);
             this.metroTabPage1.TabIndex = 3;
-            this.metroTabPage1.Text = "命令";
+            this.metroTabPage1.Text = "";
             this.metroTabPage1.VerticalScrollbarBarColor = true;
             this.metroTabPage1.VerticalScrollbarHighlightOnWheel = false;
             this.metroTabPage1.VerticalScrollbarSize = 10;
@@ -2475,7 +2461,7 @@ namespace Cirnix.Forms
             this.BTN_HotKeyDebug.Name = "BTN_HotKeyDebug";
             this.BTN_HotKeyDebug.Size = new System.Drawing.Size(110, 23);
             this.BTN_HotKeyDebug.TabIndex = 93;
-            this.BTN_HotKeyDebug.Text = "快速調試";
+            this.BTN_HotKeyDebug.Text = "";
             this.BTN_HotKeyDebug.UseVisualStyleBackColor = true;
             this.BTN_HotKeyDebug.Click += new System.EventHandler(this.BTN_HotKeyDebug_Click);
             // 
@@ -2492,7 +2478,7 @@ namespace Cirnix.Forms
             this.GB_ChatFrequency.Size = new System.Drawing.Size(120, 85);
             this.GB_ChatFrequency.TabIndex = 13;
             this.GB_ChatFrequency.TabStop = false;
-            this.GB_ChatFrequency.Text = "聊天頻率";
+            this.GB_ChatFrequency.Text = "";
             // 
             // BTN_DetectFrequency
             // 
@@ -2502,7 +2488,7 @@ namespace Cirnix.Forms
             this.BTN_DetectFrequency.Name = "BTN_DetectFrequency";
             this.BTN_DetectFrequency.Size = new System.Drawing.Size(110, 23);
             this.BTN_DetectFrequency.TabIndex = 92;
-            this.BTN_DetectFrequency.Text = "聊天頻率搜尋";
+            this.BTN_DetectFrequency.Text = "";
             this.BTN_DetectFrequency.UseVisualStyleBackColor = true;
             this.BTN_DetectFrequency.Click += new System.EventHandler(this.BTN_DetectFrequency_Click);
             // 
@@ -2540,7 +2526,7 @@ namespace Cirnix.Forms
             this.Label_ChatFrequency.Name = "Label_ChatFrequency";
             this.Label_ChatFrequency.Size = new System.Drawing.Size(69, 22);
             this.Label_ChatFrequency.TabIndex = 66;
-            this.Label_ChatFrequency.Text = "頻道號碼";
+            this.Label_ChatFrequency.Text = "";
             this.Label_ChatFrequency.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // Label_AutoFrequency
@@ -2551,7 +2537,7 @@ namespace Cirnix.Forms
             this.Label_AutoFrequency.Name = "Label_AutoFrequency";
             this.Label_AutoFrequency.Size = new System.Drawing.Size(41, 15);
             this.Label_AutoFrequency.TabIndex = 64;
-            this.Label_AutoFrequency.Text = "自動";
+            this.Label_AutoFrequency.Text = "";
             this.Label_AutoFrequency.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // Toggle_AutoFrequency
@@ -2586,7 +2572,7 @@ namespace Cirnix.Forms
             this.Label_ParameterInfo.Name = "Label_ParameterInfo";
             this.Label_ParameterInfo.Size = new System.Drawing.Size(115, 20);
             this.Label_ParameterInfo.TabIndex = 11;
-            this.Label_ParameterInfo.Text = "範圍 :";
+            this.Label_ParameterInfo.Text = "";
             this.Label_ParameterInfo.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // Label_ParameterValue
@@ -2617,7 +2603,7 @@ namespace Cirnix.Forms
             this.Label_CommandInfo.Name = "Label_CommandInfo";
             this.Label_CommandInfo.Size = new System.Drawing.Size(115, 20);
             this.Label_CommandInfo.TabIndex = 7;
-            this.Label_CommandInfo.Text = "指令 :";
+            this.Label_CommandInfo.Text = "";
             this.Label_CommandInfo.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // Label_CommandEN
@@ -2648,7 +2634,7 @@ namespace Cirnix.Forms
             this.Label_CommandListBox.Name = "Label_CommandListBox";
             this.Label_CommandListBox.Size = new System.Drawing.Size(67, 15);
             this.Label_CommandListBox.TabIndex = 3;
-            this.Label_CommandListBox.Text = "列表";
+            this.Label_CommandListBox.Text = "";
             this.Label_CommandListBox.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // CommandListBox
@@ -2656,31 +2642,6 @@ namespace Cirnix.Forms
             this.CommandListBox.Font = new System.Drawing.Font("Malgun Gothic", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(129)));
             this.CommandListBox.FormattingEnabled = true;
             this.CommandListBox.ItemHeight = 15;
-            this.CommandListBox.Items.AddRange(new object[] {
-            "dr",
-            "ss",
-            "rg",
-            "set",
-            "lc",
-            "tlc",
-            "olc",
-            "cmd",
-            "cam",
-            "camx",
-            "camy",
-            "hp",
-            "dice",
-            "mo",
-            "chk",
-            "rework",
-            "j",
-            "c",
-            "wa",
-            "va",
-            "max",
-            "min",
-            "as",
-            "exit"});
             this.CommandListBox.Location = new System.Drawing.Point(6, 18);
             this.CommandListBox.Name = "CommandListBox";
             this.CommandListBox.Size = new System.Drawing.Size(72, 214);
@@ -2707,7 +2668,7 @@ namespace Cirnix.Forms
             this.metroTabPage2.Name = "metroTabPage2";
             this.metroTabPage2.Size = new System.Drawing.Size(632, 235);
             this.metroTabPage2.TabIndex = 4;
-            this.metroTabPage2.Text = "幫助";
+            this.metroTabPage2.Text = "";
             this.metroTabPage2.VerticalScrollbarBarColor = true;
             this.metroTabPage2.VerticalScrollbarHighlightOnWheel = false;
             this.metroTabPage2.VerticalScrollbarSize = 10;
@@ -2721,7 +2682,7 @@ namespace Cirnix.Forms
             this.RB_Help8.Name = "RB_Help8";
             this.RB_Help8.Size = new System.Drawing.Size(90, 23);
             this.RB_Help8.TabIndex = 98;
-            this.RB_Help8.Text = "키 리맵핑";
+            this.RB_Help8.Text = "";
             this.RB_Help8.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help8.UseVisualStyleBackColor = true;
             this.RB_Help8.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2737,7 +2698,7 @@ namespace Cirnix.Forms
             this.RB_Help10.Size = new System.Drawing.Size(90, 23);
             this.RB_Help10.TabIndex = 97;
             this.RB_Help10.TabStop = true;
-            this.RB_Help10.Text = "기타";
+            this.RB_Help10.Text = "";
             this.RB_Help10.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help10.UseVisualStyleBackColor = true;
             this.RB_Help10.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2751,7 +2712,7 @@ namespace Cirnix.Forms
             this.RB_Help9.Name = "RB_Help9";
             this.RB_Help9.Size = new System.Drawing.Size(90, 23);
             this.RB_Help9.TabIndex = 96;
-            this.RB_Help9.Text = "채팅 주파수";
+            this.RB_Help9.Text = "";
             this.RB_Help9.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help9.UseVisualStyleBackColor = true;
             this.RB_Help9.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2765,7 +2726,7 @@ namespace Cirnix.Forms
             this.RB_Help7.Name = "RB_Help7";
             this.RB_Help7.Size = new System.Drawing.Size(90, 23);
             this.RB_Help7.TabIndex = 95;
-            this.RB_Help7.Text = "스마트키";
+            this.RB_Help7.Text = "";
             this.RB_Help7.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help7.UseVisualStyleBackColor = true;
             this.RB_Help7.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2779,7 +2740,7 @@ namespace Cirnix.Forms
             this.RB_Help4.Name = "RB_Help4";
             this.RB_Help4.Size = new System.Drawing.Size(90, 23);
             this.RB_Help4.TabIndex = 94;
-            this.RB_Help4.Text = "프로세스 감지";
+            this.RB_Help4.Text = "";
             this.RB_Help4.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help4.UseVisualStyleBackColor = true;
             this.RB_Help4.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2793,7 +2754,7 @@ namespace Cirnix.Forms
             this.RB_Help2.Name = "RB_Help2";
             this.RB_Help2.Size = new System.Drawing.Size(90, 23);
             this.RB_Help2.TabIndex = 93;
-            this.RB_Help2.Text = "메모리 최적화";
+            this.RB_Help2.Text = "";
             this.RB_Help2.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help2.UseVisualStyleBackColor = true;
             this.RB_Help2.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2807,7 +2768,7 @@ namespace Cirnix.Forms
             this.RB_Help6.Name = "RB_Help6";
             this.RB_Help6.Size = new System.Drawing.Size(90, 23);
             this.RB_Help6.TabIndex = 92;
-            this.RB_Help6.Text = "리플레이 저장";
+            this.RB_Help6.Text = "";
             this.RB_Help6.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help6.UseVisualStyleBackColor = true;
             this.RB_Help6.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2821,7 +2782,7 @@ namespace Cirnix.Forms
             this.RB_Help5.Name = "RB_Help5";
             this.RB_Help5.Size = new System.Drawing.Size(90, 23);
             this.RB_Help5.TabIndex = 91;
-            this.RB_Help5.Text = "세이브 분류";
+            this.RB_Help5.Text = "";
             this.RB_Help5.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help5.UseVisualStyleBackColor = true;
             this.RB_Help5.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2835,7 +2796,7 @@ namespace Cirnix.Forms
             this.RB_Help3.Name = "RB_Help3";
             this.RB_Help3.Size = new System.Drawing.Size(90, 23);
             this.RB_Help3.TabIndex = 90;
-            this.RB_Help3.Text = "치트맵 체크";
+            this.RB_Help3.Text = "";
             this.RB_Help3.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help3.UseVisualStyleBackColor = true;
             this.RB_Help3.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2849,7 +2810,7 @@ namespace Cirnix.Forms
             this.RB_Help1.Name = "RB_Help1";
             this.RB_Help1.Size = new System.Drawing.Size(90, 23);
             this.RB_Help1.TabIndex = 89;
-            this.RB_Help1.Text = "호스트 설정";
+            this.RB_Help1.Text = "";
             this.RB_Help1.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.RB_Help1.UseVisualStyleBackColor = true;
             this.RB_Help1.CheckedChanged += new System.EventHandler(this.RB_Help_CheckedChanged);
@@ -2866,14 +2827,131 @@ namespace Cirnix.Forms
             this.TB_Help.Size = new System.Drawing.Size(530, 232);
             this.TB_Help.TabIndex = 3;
             // 
+            // LanguageTab
+            // 
+            this.LanguageTab.Controls.Add(this.Label_MixLangNotice);
+            this.LanguageTab.Controls.Add(this.GB_Language);
+            this.LanguageTab.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.LanguageTab.HorizontalScrollbarBarColor = true;
+            this.LanguageTab.HorizontalScrollbarHighlightOnWheel = false;
+            this.LanguageTab.HorizontalScrollbarSize = 10;
+            this.LanguageTab.Location = new System.Drawing.Point(4, 36);
+            this.LanguageTab.Name = "LanguageTab";
+            this.LanguageTab.Size = new System.Drawing.Size(632, 235);
+            this.LanguageTab.TabIndex = 6;
+            this.LanguageTab.Text = "";
+            this.LanguageTab.VerticalScrollbarBarColor = true;
+            this.LanguageTab.VerticalScrollbarHighlightOnWheel = false;
+            this.LanguageTab.VerticalScrollbarSize = 10;
+            // 
+            // Label_MixLangNotice
+            // 
+            this.Label_MixLangNotice.BackColor = System.Drawing.Color.Transparent;
+            this.Label_MixLangNotice.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.Label_MixLangNotice.Location = new System.Drawing.Point(12, 168);
+            this.Label_MixLangNotice.Name = "Label_MixLangNotice";
+            this.Label_MixLangNotice.Size = new System.Drawing.Size(608, 52);
+            this.Label_MixLangNotice.TabIndex = 1;
+            this.Label_MixLangNotice.Text = "";
+            this.Label_MixLangNotice.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            // 
+            // GB_Language
+            // 
+            this.GB_Language.BackColor = System.Drawing.Color.White;
+            this.GB_Language.Controls.Add(this.Label_CurrentLangInfo);
+            this.GB_Language.Controls.Add(this.BTN_LangAuto);
+            this.GB_Language.Controls.Add(this.RB_Lang_koKR);
+            this.GB_Language.Controls.Add(this.RB_Lang_zhCN);
+            this.GB_Language.Controls.Add(this.RB_Lang_zhTW);
+            this.GB_Language.Controls.Add(this.Label_LanguageDesc);
+            this.GB_Language.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.GB_Language.Location = new System.Drawing.Point(8, 8);
+            this.GB_Language.Name = "GB_Language";
+            this.GB_Language.Size = new System.Drawing.Size(616, 150);
+            this.GB_Language.TabIndex = 0;
+            this.GB_Language.TabStop = false;
+            this.GB_Language.Text = "";
+            // 
+            // Label_CurrentLangInfo
+            // 
+            this.Label_CurrentLangInfo.BackColor = System.Drawing.Color.Transparent;
+            this.Label_CurrentLangInfo.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.Label_CurrentLangInfo.Location = new System.Drawing.Point(216, 110);
+            this.Label_CurrentLangInfo.Name = "Label_CurrentLangInfo";
+            this.Label_CurrentLangInfo.Size = new System.Drawing.Size(384, 28);
+            this.Label_CurrentLangInfo.TabIndex = 5;
+            this.Label_CurrentLangInfo.Text = "";
+            this.Label_CurrentLangInfo.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            // 
+            // BTN_LangAuto
+            // 
+            this.BTN_LangAuto.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.BTN_LangAuto.Location = new System.Drawing.Point(16, 110);
+            this.BTN_LangAuto.Name = "BTN_LangAuto";
+            this.BTN_LangAuto.Size = new System.Drawing.Size(184, 28);
+            this.BTN_LangAuto.TabIndex = 4;
+            this.BTN_LangAuto.Text = "";
+            this.BTN_LangAuto.UseVisualStyleBackColor = true;
+            this.BTN_LangAuto.Click += new System.EventHandler(this.BTN_LangAuto_Click);
+            // 
+            // RB_Lang_koKR
+            // 
+            this.RB_Lang_koKR.Appearance = System.Windows.Forms.Appearance.Button;
+            this.RB_Lang_koKR.Font = new System.Drawing.Font("Malgun Gothic", 10F, System.Drawing.FontStyle.Bold);
+            this.RB_Lang_koKR.Location = new System.Drawing.Point(416, 56);
+            this.RB_Lang_koKR.Name = "RB_Lang_koKR";
+            this.RB_Lang_koKR.Size = new System.Drawing.Size(184, 42);
+            this.RB_Lang_koKR.TabIndex = 3;
+            this.RB_Lang_koKR.Text = "한국어";
+            this.RB_Lang_koKR.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this.RB_Lang_koKR.UseVisualStyleBackColor = true;
+            this.RB_Lang_koKR.CheckedChanged += new System.EventHandler(this.RB_Lang_CheckedChanged);
+            // 
+            // RB_Lang_zhCN
+            // 
+            this.RB_Lang_zhCN.Appearance = System.Windows.Forms.Appearance.Button;
+            this.RB_Lang_zhCN.Font = new System.Drawing.Font("Malgun Gothic", 10F, System.Drawing.FontStyle.Bold);
+            this.RB_Lang_zhCN.Location = new System.Drawing.Point(216, 56);
+            this.RB_Lang_zhCN.Name = "RB_Lang_zhCN";
+            this.RB_Lang_zhCN.Size = new System.Drawing.Size(184, 42);
+            this.RB_Lang_zhCN.TabIndex = 2;
+            this.RB_Lang_zhCN.Text = "简体中文";
+            this.RB_Lang_zhCN.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this.RB_Lang_zhCN.UseVisualStyleBackColor = true;
+            this.RB_Lang_zhCN.CheckedChanged += new System.EventHandler(this.RB_Lang_CheckedChanged);
+            // 
+            // RB_Lang_zhTW
+            // 
+            this.RB_Lang_zhTW.Appearance = System.Windows.Forms.Appearance.Button;
+            this.RB_Lang_zhTW.Font = new System.Drawing.Font("Malgun Gothic", 10F, System.Drawing.FontStyle.Bold);
+            this.RB_Lang_zhTW.Location = new System.Drawing.Point(16, 56);
+            this.RB_Lang_zhTW.Name = "RB_Lang_zhTW";
+            this.RB_Lang_zhTW.Size = new System.Drawing.Size(184, 42);
+            this.RB_Lang_zhTW.TabIndex = 1;
+            this.RB_Lang_zhTW.Text = "繁體中文";
+            this.RB_Lang_zhTW.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            this.RB_Lang_zhTW.UseVisualStyleBackColor = true;
+            this.RB_Lang_zhTW.CheckedChanged += new System.EventHandler(this.RB_Lang_CheckedChanged);
+            // 
+            // Label_LanguageDesc
+            // 
+            this.Label_LanguageDesc.BackColor = System.Drawing.Color.Transparent;
+            this.Label_LanguageDesc.Font = new System.Drawing.Font("Malgun Gothic", 9F);
+            this.Label_LanguageDesc.Location = new System.Drawing.Point(12, 22);
+            this.Label_LanguageDesc.Name = "Label_LanguageDesc";
+            this.Label_LanguageDesc.Size = new System.Drawing.Size(592, 24);
+            this.Label_LanguageDesc.TabIndex = 0;
+            this.Label_LanguageDesc.Text = "";
+            this.Label_LanguageDesc.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            // 
             // Toggle_CommandHide
             // 
             this.Toggle_CommandHide.BackColor = System.Drawing.SystemColors.ControlText;
             this.Toggle_CommandHide.BackgroundImageLayout = System.Windows.Forms.ImageLayout.None;
             this.Toggle_CommandHide.CheckAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            this.Toggle_CommandHide.Location = new System.Drawing.Point(565, 41);
+            this.Toggle_CommandHide.Location = new System.Drawing.Point(568, 41);
             this.Toggle_CommandHide.Name = "Toggle_CommandHide";
-            this.Toggle_CommandHide.Size = new System.Drawing.Size(80, 17);
+            this.Toggle_CommandHide.Size = new System.Drawing.Size(75, 17);
             this.Toggle_CommandHide.TabIndex = 26;
             this.Toggle_CommandHide.Text = "Off";
             this.Toggle_CommandHide.UseSelectable = true;
@@ -2892,12 +2970,13 @@ namespace Cirnix.Forms
             // 
             // CommandHideText
             // 
+            this.CommandHideText.BackColor = System.Drawing.Color.Transparent;
             this.CommandHideText.Font = new System.Drawing.Font("Malgun Gothic", 10F);
-            this.CommandHideText.Location = new System.Drawing.Point(425, 40);
+            this.CommandHideText.Location = new System.Drawing.Point(462, 40);
             this.CommandHideText.Name = "CommandHideText";
-            this.CommandHideText.Size = new System.Drawing.Size(142, 19);
+            this.CommandHideText.Size = new System.Drawing.Size(103, 19);
             this.CommandHideText.TabIndex = 45;
-            this.CommandHideText.Text = "隱藏命令";
+            this.CommandHideText.Text = "";
             this.CommandHideText.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
             // 
             // OptionForm
@@ -2962,6 +3041,8 @@ namespace Cirnix.Forms
             ((System.ComponentModel.ISupportInitialize)(this.Number_ChatFrequency)).EndInit();
             this.metroTabPage2.ResumeLayout(false);
             this.metroTabPage2.PerformLayout();
+            this.LanguageTab.ResumeLayout(false);
+            this.GB_Language.ResumeLayout(false);
             this.ResumeLayout(false);
 
         }
@@ -3130,10 +3211,8 @@ namespace Cirnix.Forms
         private MetroFramework.Controls.MetroToggle Toggle_AutoFrequency;
         private Button BTN_DetectFrequency;
         private GroupBox GB_SmartKeyPrevention;
-        private RadioButton RB_Prev2;
-        private RadioButton RB_Prev3;
-        private RadioButton RB_Prev1;
-        private RadioButton RB_Prev4;
+        private CheckBox CB_BlockEsc;
+        private CheckBox CB_BlockSpace;
         private GroupBox GB_AutoMouse;
         private TrackBar TrB_AutoMouseDelay;
         private Label Label_AutoMouseOff;
@@ -3151,7 +3230,7 @@ namespace Cirnix.Forms
         private ListView banlistview;
         private ColumnHeader ID;
         private ColumnHeader IP;
-        private ColumnHeader 사유;
+        private ColumnHeader ReasonColumn;
         private Label label4;
         private Label label3;
         private Label label2;
@@ -3160,5 +3239,14 @@ namespace Cirnix.Forms
         private TextBox IdTextBox;
         private Button button1;
         private Button button2;
+        private MetroFramework.Controls.MetroTabPage LanguageTab;
+        private GroupBox GB_Language;
+        private Label Label_LanguageDesc;
+        private RadioButton RB_Lang_zhTW;
+        private RadioButton RB_Lang_zhCN;
+        private RadioButton RB_Lang_koKR;
+        private Button BTN_LangAuto;
+        private Label Label_CurrentLangInfo;
+        private Label Label_MixLangNotice;
     }
 }

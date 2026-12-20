@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 16
 VisualStudioVersion = 16.0.29613.14
@@ -30,6 +30,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CirnoLib.MPQ", "..\CirnoLib
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cirnix.KeyHook", "Cirnix.KeyHook\Cirnix.KeyHook.csproj", "{14EA16EB-22CA-43E8-BE95-397BC7AA67C7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cirnix.Tests", "Cirnix.Tests\Cirnix.Tests.csproj", "{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -42,8 +44,8 @@ Global
 		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Debug|Any CPU.Build.0 = Debug|x86
 		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Debug|x86.ActiveCfg = Debug|x86
 		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Debug|x86.Build.0 = Debug|x86
-		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|Any CPU.ActiveCfg = Debug|x86
-		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|Any CPU.Build.0 = Debug|x86
+		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|Any CPU.ActiveCfg = Release|x86
+		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|Any CPU.Build.0 = Release|x86
 		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|x86.ActiveCfg = Release|x86
 		{ECB3EA4C-2F4B-44BD-9B49-01A81EE3E382}.Release|x86.Build.0 = Release|x86
 		{2D803E40-F816-4508-897C-B8E906048782}.Debug|Any CPU.ActiveCfg = Debug|x86
@@ -126,6 +128,14 @@ Global
 		{14EA16EB-22CA-43E8-BE95-397BC7AA67C7}.Release|Any CPU.Build.0 = Release|x86
 		{14EA16EB-22CA-43E8-BE95-397BC7AA67C7}.Release|x86.ActiveCfg = Release|x86
 		{14EA16EB-22CA-43E8-BE95-397BC7AA67C7}.Release|x86.Build.0 = Release|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Debug|Any CPU.ActiveCfg = Debug|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Debug|Any CPU.Build.0 = Debug|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Debug|x86.ActiveCfg = Debug|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Debug|x86.Build.0 = Debug|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Release|Any CPU.ActiveCfg = Release|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Release|Any CPU.Build.0 = Release|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Release|x86.ActiveCfg = Release|x86
+		{9A6E7B41-3C12-4F8D-8E5A-1F2B3C4D5E6F}.Release|x86.Build.0 = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

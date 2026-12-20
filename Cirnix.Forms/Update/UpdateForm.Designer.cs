@@ -13,9 +13,14 @@
 		/// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
 		protected override void Dispose(bool disposing)
 		{
-			if (disposing && (components != null))
+			CleanupLocaleSubscription();
+			if (disposing)
 			{
-				components.Dispose();
+				DisposeRuntimeResources();
+				if (components != null)
+				{
+					components.Dispose();
+				}
 			}
 			base.Dispose(disposing);
 		}
@@ -28,63 +33,76 @@
 		/// </summary>
 		private void InitializeComponent()
 		{
-            System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(UpdateForm));
-            this.progressBarUpdateState = new MetroFramework.Controls.MetroProgressBar();
-            this.LabelMsg = new MetroFramework.Controls.MetroLabel();
-            this.LabelTitle = new MetroFramework.Controls.MetroLabel();
-            this.SuspendLayout();
-            // 
-            // progressBarUpdateState
-            // 
-            this.progressBarUpdateState.Location = new System.Drawing.Point(10, 38);
-            this.progressBarUpdateState.Name = "progressBarUpdateState";
-            this.progressBarUpdateState.Size = new System.Drawing.Size(300, 25);
-            this.progressBarUpdateState.TabIndex = 1;
-            // 
-            // LabelMsg
-            // 
-            this.LabelMsg.Location = new System.Drawing.Point(10, 69);
-            this.LabelMsg.Margin = new System.Windows.Forms.Padding(3);
-            this.LabelMsg.Name = "LabelMsg";
-            this.LabelMsg.Size = new System.Drawing.Size(300, 50);
-            this.LabelMsg.TabIndex = 2;
-            this.LabelMsg.Text = "正在連接更新伺服器...";
-            this.LabelMsg.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            // 
-            // LabelTitle
-            // 
-            this.LabelTitle.FontWeight = MetroFramework.MetroLabelWeight.Bold;
-            this.LabelTitle.Location = new System.Drawing.Point(53, 12);
-            this.LabelTitle.Margin = new System.Windows.Forms.Padding(3);
-            this.LabelTitle.Name = "LabelTitle";
-            this.LabelTitle.Size = new System.Drawing.Size(214, 20);
-            this.LabelTitle.TabIndex = 3;
-            this.LabelTitle.Text = "正在更新中 請不要退出!";
-            this.LabelTitle.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            // 
-            // UpdateForm
-            // 
-            this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
-            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(321, 130);
-            this.Controls.Add(this.LabelTitle);
-            this.Controls.Add(this.LabelMsg);
-            this.Controls.Add(this.progressBarUpdateState);
-            this.DisplayHeader = false;
-            this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
-            this.MaximizeBox = false;
-            this.MinimizeBox = false;
-            this.Name = "UpdateForm";
-            this.Padding = new System.Windows.Forms.Padding(17, 30, 17, 20);
-            this.Resizable = false;
-            this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.UpdateForm_FormClosing);
-            this.ResumeLayout(false);
-
+			System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(UpdateForm));
+			this.progressBarUpdateState = new MetroFramework.Controls.MetroProgressBar();
+			this.LabelMsg = new MetroFramework.Controls.MetroLabel();
+			this.LabelTitle = new MetroFramework.Controls.MetroLabel();
+			this.BTN_Cancel = new MetroFramework.Controls.MetroButton();
+			this.SuspendLayout();
+			//
+			// progressBarUpdateState
+			//
+			this.progressBarUpdateState.Location = new System.Drawing.Point(16, 40);
+			this.progressBarUpdateState.Name = "progressBarUpdateState";
+			this.progressBarUpdateState.Size = new System.Drawing.Size(308, 23);
+			this.progressBarUpdateState.TabIndex = 1;
+			//
+			// LabelMsg
+			//
+			this.LabelMsg.Location = new System.Drawing.Point(16, 68);
+			this.LabelMsg.Margin = new System.Windows.Forms.Padding(3);
+			this.LabelMsg.Name = "LabelMsg";
+			this.LabelMsg.Size = new System.Drawing.Size(308, 48);
+			this.LabelMsg.TabIndex = 2;
+			this.LabelMsg.Text = "";
+			this.LabelMsg.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+			//
+			// LabelTitle
+			//
+			this.LabelTitle.FontWeight = MetroFramework.MetroLabelWeight.Bold;
+			this.LabelTitle.Location = new System.Drawing.Point(16, 12);
+			this.LabelTitle.Margin = new System.Windows.Forms.Padding(3);
+			this.LabelTitle.Name = "LabelTitle";
+			this.LabelTitle.Size = new System.Drawing.Size(308, 22);
+			this.LabelTitle.TabIndex = 3;
+			this.LabelTitle.Text = "";
+			this.LabelTitle.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+			//
+			// BTN_Cancel
+			//
+			this.BTN_Cancel.Location = new System.Drawing.Point(125, 122);
+			this.BTN_Cancel.Name = "BTN_Cancel";
+			this.BTN_Cancel.Size = new System.Drawing.Size(90, 26);
+			this.BTN_Cancel.TabIndex = 4;
+			this.BTN_Cancel.Text = "";
+			this.BTN_Cancel.UseSelectable = true;
+			this.BTN_Cancel.Click += new System.EventHandler(this.BTN_Cancel_Click);
+			//
+			// UpdateForm
+			//
+			this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
+			this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+			this.ClientSize = new System.Drawing.Size(340, 158);
+			this.Controls.Add(this.BTN_Cancel);
+			this.Controls.Add(this.LabelTitle);
+			this.Controls.Add(this.LabelMsg);
+			this.Controls.Add(this.progressBarUpdateState);
+			this.DisplayHeader = false;
+			this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
+			this.MaximizeBox = false;
+			this.MinimizeBox = false;
+			this.Name = "UpdateForm";
+			this.Padding = new System.Windows.Forms.Padding(17, 30, 17, 20);
+			this.Resizable = false;
+			this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.UpdateForm_FormClosing);
+			this.ResumeLayout(false);
 		}
 
 		#endregion
+
 		private MetroFramework.Controls.MetroProgressBar progressBarUpdateState;
 		private MetroFramework.Controls.MetroLabel LabelMsg;
 		private MetroFramework.Controls.MetroLabel LabelTitle;
+		private MetroFramework.Controls.MetroButton BTN_Cancel;
 	}
 }

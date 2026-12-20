@@ -13,9 +13,13 @@
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                CleanupLocaleSubscription();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -86,7 +90,7 @@
             // 
             this.OpenRoomList.Name = "OpenRoomList";
             this.OpenRoomList.Size = new System.Drawing.Size(155, 22);
-            this.OpenRoomList.Text = "M16 房間列表";
+            this.OpenRoomList.Text = "FateAnother 房間列表";
             this.OpenRoomList.Click += new System.EventHandler(this.OpenRoomList_Click);
             // 
             // OpenAnalyzer

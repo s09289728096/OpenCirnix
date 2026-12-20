@@ -13,9 +13,13 @@
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                DetachEvents();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -38,11 +42,11 @@
             // 
             this.Label_Title.BackColor = System.Drawing.Color.Transparent;
             this.Label_Title.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.Label_Title.Location = new System.Drawing.Point(26, 10);
+            this.Label_Title.Location = new System.Drawing.Point(8, 10);
             this.Label_Title.Name = "Label_Title";
-            this.Label_Title.Size = new System.Drawing.Size(103, 20);
+            this.Label_Title.Size = new System.Drawing.Size(156, 20);
             this.Label_Title.TabIndex = 9;
-            this.Label_Title.Text = "特定地圖記錄";
+            this.Label_Title.Text = "特定地圖開始記錄";
             this.Label_Title.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // BTN_StartLog
@@ -51,7 +55,7 @@
             this.BTN_StartLog.Font = new System.Drawing.Font("Malgun Gothic", 8F);
             this.BTN_StartLog.Location = new System.Drawing.Point(8, 59);
             this.BTN_StartLog.Name = "BTN_StartLog";
-            this.BTN_StartLog.Size = new System.Drawing.Size(69, 23);
+            this.BTN_StartLog.Size = new System.Drawing.Size(76, 23);
             this.BTN_StartLog.TabIndex = 2;
             this.BTN_StartLog.Text = "開始記錄";
             this.BTN_StartLog.UseVisualStyleBackColor = true;
@@ -60,9 +64,9 @@
             // BTN_Cancel
             // 
             this.BTN_Cancel.Font = new System.Drawing.Font("Malgun Gothic", 8F);
-            this.BTN_Cancel.Location = new System.Drawing.Point(78, 59);
+            this.BTN_Cancel.Location = new System.Drawing.Point(88, 59);
             this.BTN_Cancel.Name = "BTN_Cancel";
-            this.BTN_Cancel.Size = new System.Drawing.Size(69, 23);
+            this.BTN_Cancel.Size = new System.Drawing.Size(76, 23);
             this.BTN_Cancel.TabIndex = 3;
             this.BTN_Cancel.Text = "取消";
             this.BTN_Cancel.UseVisualStyleBackColor = true;
@@ -72,18 +76,18 @@
             // 
             this.TB_MapName.Font = new System.Drawing.Font("Malgun Gothic", 8F);
             this.TB_MapName.Location = new System.Drawing.Point(9, 35);
-            this.TB_MapName.MaxLength = 15;
+            this.TB_MapName.MaxLength = 64;
             this.TB_MapName.Name = "TB_MapName";
-            this.TB_MapName.Size = new System.Drawing.Size(138, 22);
+            this.TB_MapName.Size = new System.Drawing.Size(154, 22);
             this.TB_MapName.TabIndex = 1;
             this.TB_MapName.TextChanged += new System.EventHandler(this.TB_MapName_TextChanged);
-            this.TB_MapName.KeyDown += new System.Windows.Forms.KeyEventHandler(this.RoomListSearchPlayerDialog_KeyDown);
+            this.TB_MapName.KeyDown += new System.Windows.Forms.KeyEventHandler(this.RoomListStartLogDialog_KeyDown);
             // 
             // RoomListStartLogDialog
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(154, 90);
+            this.ClientSize = new System.Drawing.Size(172, 90);
             this.Controls.Add(this.TB_MapName);
             this.Controls.Add(this.BTN_Cancel);
             this.Controls.Add(this.BTN_StartLog);
@@ -95,8 +99,9 @@
             this.Padding = new System.Windows.Forms.Padding(4, 30, 4, 5);
             this.Resizable = false;
             this.ShadowType = MetroFramework.Forms.MetroFormShadowType.AeroShadow;
-            this.Text = "玩家搜尋";
-            this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.RoomListSearchPlayerDialog_KeyDown);
+            this.Text = "特定地圖開始記錄";
+            this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.RoomListStartLogDialog_FormClosing);
+            this.KeyDown += new System.Windows.Forms.KeyEventHandler(this.RoomListStartLogDialog_KeyDown);
             this.ResumeLayout(false);
             this.PerformLayout();
 

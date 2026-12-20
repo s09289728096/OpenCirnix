@@ -1,190 +1,350 @@
-﻿using CirnoLib.Settings;
+﻿using System;
+using System.Collections.Generic;
+using CirnoLib.Settings;
 
 namespace Cirnix.Global
 {
     public static class Settings
     {
-        private static readonly CryptoRegistryComponent Reg = new CryptoRegistryComponent(@"BlacklightsC\Cirnix", "チルノ⑨", true);
+        // useCache: false avoids CirnoLib's unlocked Dictionary cache and pre-write poisoning.
+        // Settings.cs owns the single thread-safe typed cache, publishing ONLY after Registry write succeeds.
+        private static readonly CryptoRegistryComponent Reg = new CryptoRegistryComponent(@"BlacklightsC\Cirnix", "チルノ⑨", false);
+        private static readonly object RegLock = new object();
+
+        private static readonly Dictionary<string, int> IntCache = new Dictionary<string, int>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, bool> BoolCache = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, float> FloatCache = new Dictionary<string, float>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> StringCache = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        private static int GetInt(string name, int defaultValue = 0)
+        {
+            lock (RegLock)
+            {
+                if (IntCache.TryGetValue(name, out int cached))
+                    return cached;
+                int value = Reg.GetInt32(name, defaultValue);
+                IntCache[name] = value;
+                return value;
+            }
+        }
+
+        private static void SetInt(string name, int value)
+        {
+            lock (RegLock)
+            {
+                if (IntCache.TryGetValue(name, out int cached) && cached == value)
+                    return;
+                Reg.SetValue(name, value);
+                IntCache[name] = value;
+            }
+        }
+
+        private static bool GetBool(string name, bool defaultValue = false)
+        {
+            lock (RegLock)
+            {
+                if (BoolCache.TryGetValue(name, out bool cached))
+                    return cached;
+                bool value = Reg.GetBoolean(name, defaultValue);
+                BoolCache[name] = value;
+                return value;
+            }
+        }
+
+        private static void SetBool(string name, bool value)
+        {
+            lock (RegLock)
+            {
+                if (BoolCache.TryGetValue(name, out bool cached) && cached == value)
+                    return;
+                Reg.SetValue(name, value);
+                BoolCache[name] = value;
+            }
+        }
+
+        private static float GetFloat(string name, float defaultValue = 0f)
+        {
+            lock (RegLock)
+            {
+                if (FloatCache.TryGetValue(name, out float cached))
+                    return cached;
+                float value = Reg.GetSingle(name, defaultValue);
+                FloatCache[name] = value;
+                return value;
+            }
+        }
+
+        private static void SetFloat(string name, float value)
+        {
+            lock (RegLock)
+            {
+                if (FloatCache.TryGetValue(name, out float cached) && cached.Equals(value))
+                    return;
+                Reg.SetValue(name, value);
+                FloatCache[name] = value;
+            }
+        }
+
+        private static string GetString(string name, string defaultValue = "")
+        {
+            lock (RegLock)
+            {
+                if (StringCache.TryGetValue(name, out string cached))
+                    return cached;
+                string value = Reg.GetString(name, defaultValue);
+                StringCache[name] = value;
+                return value;
+            }
+        }
+
+        private static void SetString(string name, string value)
+        {
+            string normalized = value ?? string.Empty;
+            lock (RegLock)
+            {
+                if (StringCache.TryGetValue(name, out string cached) && string.Equals(cached, normalized, StringComparison.Ordinal))
+                    return;
+                Reg.SetValue(name, normalized);
+                StringCache[name] = normalized;
+            }
+        }
+
+        public static void InvalidateCache()
+        {
+            lock (RegLock)
+            {
+                IntCache.Clear();
+                BoolCache.Clear();
+                FloatCache.Clear();
+                StringCache.Clear();
+            }
+        }
+
+        public static void MigrateLegacyBlockKeys()
+        {
+            lock (RegLock)
+            {
+                if (IsBlockKeyMigrated) return;
+
+                int legacyType = SmartKeyPreventionType;
+                if (legacyType == 1)
+                {
+                    IsBlockEsc = true;
+                    IsBlockSpace = false;
+                }
+                else if (legacyType == 2)
+                {
+                    IsBlockEsc = false;
+                    IsBlockSpace = true;
+                }
+                // For legacyType 0/3 (or interrupted retry where SmartKeyPreventionType is already 0),
+                // leave existing IsBlockEsc / IsBlockSpace values untouched (default false on fresh install).
+
+                if (legacyType != 0)
+                {
+                    SmartKeyPreventionType = 0;
+                }
+
+                // Write migration marker LAST so partial failure safely retries on next launch.
+                IsBlockKeyMigrated = true;
+            }
+        }
 
         public static int GlobalDelay {
-            get => Reg.GetInt32(nameof(GlobalDelay), 500);
-            set => Reg.SetValue(nameof(GlobalDelay), value);
+            get => GetInt(nameof(GlobalDelay), 500);
+            set => SetInt(nameof(GlobalDelay), value);
         }
         public static string MapType {
-            get => Reg.GetString(nameof(MapType), "Eden RPG");
-            set => Reg.SetValue(nameof(MapType), value);
+            get => GetString(nameof(MapType), "Eden RPG");
+            set => SetString(nameof(MapType), value);
         }
         public static string HeroType {
-            get => Reg.GetString(nameof(HeroType), "미지정");
-            set => Reg.SetValue(nameof(HeroType), value);
+            get => GetString(nameof(HeroType), "미지정");
+            set => SetString(nameof(HeroType), value);
         }
         public static string CommandPreset1 {
-            get => Reg.GetString(nameof(CommandPreset1), "-시야 150");
-            set => Reg.SetValue(nameof(CommandPreset1), value);
+            get => GetString(nameof(CommandPreset1), "-시야 150");
+            set => SetString(nameof(CommandPreset1), value);
         }
         public static string CommandPreset2 {
-            get => Reg.GetString(nameof(CommandPreset2), "-시야 150");
-            set => Reg.SetValue(nameof(CommandPreset2), value);
+            get => GetString(nameof(CommandPreset2), "-시야 150");
+            set => SetString(nameof(CommandPreset2), value);
         }
         public static string CommandPreset3 {
-            get => Reg.GetString(nameof(CommandPreset3), "-시야 150");
-            set => Reg.SetValue(nameof(CommandPreset3), value);
+            get => GetString(nameof(CommandPreset3), "-시야 150");
+            set => SetString(nameof(CommandPreset3), value);
         }
         public static int SelectedCommand {
-            get => Reg.GetInt32(nameof(SelectedCommand), 1);
-            set => Reg.SetValue(nameof(SelectedCommand), value);
+            get => GetInt(nameof(SelectedCommand), 1);
+            set => SetInt(nameof(SelectedCommand), value);
         }
         public static int GameDelay {
-            get => Reg.GetInt32(nameof(GameDelay), 15);
-            set => Reg.SetValue(nameof(GameDelay), value);
+            get => GetInt(nameof(GameDelay), 15);
+            set => SetInt(nameof(GameDelay), value);
         }
         public static bool IsAutoHp {
-            get => Reg.GetBoolean(nameof(IsAutoHp));
-            set => Reg.SetValue(nameof(IsAutoHp), value);
+            get => GetBool(nameof(IsAutoHp));
+            set => SetBool(nameof(IsAutoHp), value);
         }
         public static string SaveFilePath {
-            get => Reg.GetString(nameof(SaveFilePath), "\\Grabiti\'s RPG Creator\\Eden RPG∫Eden RPG∫낙원 RPG");
-            set => Reg.SetValue(nameof(SaveFilePath), value);
+            get => GetString(nameof(SaveFilePath), "\\Grabiti\'s RPG Creator\\Eden RPG∫Eden RPG∫낙원 RPG");
+            set => SetString(nameof(SaveFilePath), value);
         }
         public static bool IsAutoReplay {
-            get => Reg.GetBoolean(nameof(IsAutoReplay), true);
-            set => Reg.SetValue(nameof(IsAutoReplay), value);
+            get => GetBool(nameof(IsAutoReplay), true);
+            set => SetBool(nameof(IsAutoReplay), value);
         }
         public static float StartSpeed {
-            get => Reg.GetSingle(nameof(StartSpeed), 0.01f);
-            set => Reg.SetValue(nameof(StartSpeed), value);
+            get => GetFloat(nameof(StartSpeed), 0.01f);
+            set => SetFloat(nameof(StartSpeed), value);
         }
         public static float CameraDistance {
-            get => Reg.GetSingle(nameof(CameraDistance), 1650);
-            set => Reg.SetValue(nameof(CameraDistance), value);
+            get => GetFloat(nameof(CameraDistance), 1650);
+            set => SetFloat(nameof(CameraDistance), value);
         }
         public static float CameraAngleX {
-            get => Reg.GetSingle(nameof(CameraAngleX), 90);
-            set => Reg.SetValue(nameof(CameraAngleX), value);
+            get => GetFloat(nameof(CameraAngleX), 90);
+            set => SetFloat(nameof(CameraAngleX), value);
         }
         public static float CameraAngleY {
-            get => Reg.GetSingle(nameof(CameraAngleY), 304);
-            set => Reg.SetValue(nameof(CameraAngleY), value);
+            get => GetFloat(nameof(CameraAngleY), 304);
+            set => SetFloat(nameof(CameraAngleY), value);
         }
         public static int KeyMap7 {
-            get => Reg.GetInt32(nameof(KeyMap7));
-            set => Reg.SetValue(nameof(KeyMap7), value);
+            get => GetInt(nameof(KeyMap7));
+            set => SetInt(nameof(KeyMap7), value);
         }
         public static int KeyMap8 {
-            get => Reg.GetInt32(nameof(KeyMap8));
-            set => Reg.SetValue(nameof(KeyMap8), value);
+            get => GetInt(nameof(KeyMap8));
+            set => SetInt(nameof(KeyMap8), value);
         }
         public static int KeyMap4 {
-            get => Reg.GetInt32(nameof(KeyMap4));
-            set => Reg.SetValue(nameof(KeyMap4), value);
+            get => GetInt(nameof(KeyMap4));
+            set => SetInt(nameof(KeyMap4), value);
         }
         public static int KeyMap5 {
-            get => Reg.GetInt32(nameof(KeyMap5));
-            set => Reg.SetValue(nameof(KeyMap5), value);
+            get => GetInt(nameof(KeyMap5));
+            set => SetInt(nameof(KeyMap5), value);
         }
         public static int KeyMap1 {
-            get => Reg.GetInt32(nameof(KeyMap1));
-            set => Reg.SetValue(nameof(KeyMap1), value);
+            get => GetInt(nameof(KeyMap1));
+            set => SetInt(nameof(KeyMap1), value);
         }
         public static int KeyMap2 {
-            get => Reg.GetInt32(nameof(KeyMap2));
-            set => Reg.SetValue(nameof(KeyMap2), value);
+            get => GetInt(nameof(KeyMap2));
+            set => SetInt(nameof(KeyMap2), value);
         }
         public static int SmartKeyFlag {
-            get => Reg.GetInt32(nameof(SmartKeyFlag));
-            set => Reg.SetValue(nameof(SmartKeyFlag), value);
+            get => GetInt(nameof(SmartKeyFlag));
+            set => SetInt(nameof(SmartKeyFlag), value);
         }
         public static bool IsKeyRemapped {
-            get => Reg.GetBoolean(nameof(IsKeyRemapped));
-            set => Reg.SetValue(nameof(IsKeyRemapped), value);
+            get => GetBool(nameof(IsKeyRemapped));
+            set => SetBool(nameof(IsKeyRemapped), value);
         }
         public static bool NoSavedReplaySave {
-            get => Reg.GetBoolean(nameof(NoSavedReplaySave));
-            set => Reg.SetValue(nameof(NoSavedReplaySave), value);
+            get => GetBool(nameof(NoSavedReplaySave));
+            set => SetBool(nameof(NoSavedReplaySave), value);
         }
         public static bool IsConvertScreenShot {
-            get => Reg.GetBoolean(nameof(IsConvertScreenShot), true);
-            set => Reg.SetValue(nameof(IsConvertScreenShot), value);
+            get => GetBool(nameof(IsConvertScreenShot), true);
+            set => SetBool(nameof(IsConvertScreenShot), value);
         }
         public static string ConvertExtention {
-            get => Reg.GetString(nameof(ConvertExtention), "png");
-            set => Reg.SetValue(nameof(ConvertExtention), value);
+            get => GetString(nameof(ConvertExtention), "png");
+            set => SetString(nameof(ConvertExtention), value);
         }
         public static bool IsOriginalRemove {
-            get => Reg.GetBoolean(nameof(IsOriginalRemove), true);
-            set => Reg.SetValue(nameof(IsOriginalRemove), value);
+            get => GetBool(nameof(IsOriginalRemove), true);
+            set => SetBool(nameof(IsOriginalRemove), value);
         }
         public static bool IsGrabitiSaveAutoAdd {
-            get => Reg.GetBoolean(nameof(IsGrabitiSaveAutoAdd), true);
-            set => Reg.SetValue(nameof(IsGrabitiSaveAutoAdd), value);
+            get => GetBool(nameof(IsGrabitiSaveAutoAdd), true);
+            set => SetBool(nameof(IsGrabitiSaveAutoAdd), value);
         }
         public static bool IsCommandHide {
-            get => Reg.GetBoolean(nameof(IsCommandHide));
-            set => Reg.SetValue(nameof(IsCommandHide), value);
+            get => GetBool(nameof(IsCommandHide));
+            set => SetBool(nameof(IsCommandHide), value);
         }
         public static bool IsFixClipboard {
-            get => Reg.GetBoolean(nameof(IsFixClipboard));
-            set => Reg.SetValue(nameof(IsFixClipboard), value);
+            get => GetBool(nameof(IsFixClipboard));
+            set => SetBool(nameof(IsFixClipboard), value);
         }
         public static int ChannelChatBGColor {
-            get => Reg.GetInt32(nameof(ChannelChatBGColor), -12566464);
-            set => Reg.SetValue(nameof(ChannelChatBGColor), value);
+            get => GetInt(nameof(ChannelChatBGColor), -12566464);
+            set => SetInt(nameof(ChannelChatBGColor), value);
         }
         public static bool IsChannelChatDetect {
-            get => Reg.GetBoolean(nameof(IsChannelChatDetect));
-            set => Reg.SetValue(nameof(IsChannelChatDetect), value);
+            get => GetBool(nameof(IsChannelChatDetect));
+            set => SetBool(nameof(IsChannelChatDetect), value);
         }
         public static bool IsMemoryOptimize {
-            get => Reg.GetBoolean(nameof(IsMemoryOptimize));
-            set => Reg.SetValue(nameof(IsMemoryOptimize), value);
+            get => GetBool(nameof(IsMemoryOptimize));
+            set => SetBool(nameof(IsMemoryOptimize), value);
         }
         public static int MemoryOptimizeCoolDown {
-            get => Reg.GetInt32(nameof(MemoryOptimizeCoolDown), 10);
-            set => Reg.SetValue(nameof(MemoryOptimizeCoolDown), value);
+            get => GetInt(nameof(MemoryOptimizeCoolDown), 10);
+            set => SetInt(nameof(MemoryOptimizeCoolDown), value);
         }
         public static bool IsOptimizeAfterEndGame {
-            get => Reg.GetBoolean(nameof(IsOptimizeAfterEndGame), true);
-            set => Reg.SetValue(nameof(IsOptimizeAfterEndGame), value);
+            get => GetBool(nameof(IsOptimizeAfterEndGame), true);
+            set => SetBool(nameof(IsOptimizeAfterEndGame), value);
         }
         public static bool IsSmartKeyClickPrevention {
-            get => Reg.GetBoolean(nameof(IsSmartKeyClickPrevention));
-            set => Reg.SetValue(nameof(IsSmartKeyClickPrevention), value);
+            get => GetBool(nameof(IsSmartKeyClickPrevention));
+            set => SetBool(nameof(IsSmartKeyClickPrevention), value);
         }
         public static bool IsCheatMapCheck {
-            get => Reg.GetBoolean(nameof(IsCheatMapCheck));
-            set => Reg.SetValue(nameof(IsCheatMapCheck), value);
+            get => GetBool(nameof(IsCheatMapCheck));
+            set => SetBool(nameof(IsCheatMapCheck), value);
         }
         public static bool IsAutoLoad {
-            get => Reg.GetBoolean(nameof(IsAutoLoad));
-            set => Reg.SetValue(nameof(IsAutoLoad), value);
+            get => GetBool(nameof(IsAutoLoad));
+            set => SetBool(nameof(IsAutoLoad), value);
         }
         public static string InstallPath {
-            get => Reg.GetString(nameof(InstallPath));
-            set => Reg.SetValue(nameof(InstallPath), value);
+            get => GetString(nameof(InstallPath));
+            set => SetString(nameof(InstallPath), value);
         }
         public static string HotkeyChat {
-            get => Reg.GetString(nameof(HotkeyChat), "∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫ ∫0∫False");
-            set => Reg.SetValue(nameof(HotkeyChat), value);
+            get => GetString(nameof(HotkeyChat), "∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫∫0∫False∫ ∫0∫False");
+            set => SetString(nameof(HotkeyChat), value);
         }
         public static bool IsAutoFrequency {
-            get => Reg.GetBoolean(nameof(IsAutoFrequency), true);
-            set => Reg.SetValue(nameof(IsAutoFrequency), value);
+            get => GetBool(nameof(IsAutoFrequency), true);
+            set => SetBool(nameof(IsAutoFrequency), value);
         }
         public static int ChatFrequency {
-            get => Reg.GetInt32(nameof(ChatFrequency));
-            set => Reg.SetValue(nameof(ChatFrequency), value);
+            get => GetInt(nameof(ChatFrequency));
+            set => SetInt(nameof(ChatFrequency), value);
         }
         public static int SmartKeyPreventionType {
-            get => Reg.GetInt32(nameof(SmartKeyPreventionType), 3);
-            set => Reg.SetValue(nameof(SmartKeyPreventionType), value);
+            get => GetInt(nameof(SmartKeyPreventionType), 3);
+            set => SetInt(nameof(SmartKeyPreventionType), value);
         }
         public static string AutoMouse {
-            get => Reg.GetString(nameof(AutoMouse), "100∫0∫0∫False");
-            set => Reg.SetValue(nameof(AutoMouse), value);
+            get => GetString(nameof(AutoMouse), "100∫0∫0∫False");
+            set => SetString(nameof(AutoMouse), value);
         }
         public static bool BetaUser {
-            get => Reg.GetBoolean(nameof(BetaUser));
-            set => Reg.SetValue(nameof(BetaUser), value);
+            get => GetBool(nameof(BetaUser));
+            set => SetBool(nameof(BetaUser), value);
+        }
+        public static string Language {
+            get => GetString(nameof(Language), string.Empty);
+            set => SetString(nameof(Language), value);
+        }
+        public static bool IsBlockEsc {
+            get => GetBool(nameof(IsBlockEsc), false);
+            set => SetBool(nameof(IsBlockEsc), value);
+        }
+        public static bool IsBlockSpace {
+            get => GetBool(nameof(IsBlockSpace), false);
+            set => SetBool(nameof(IsBlockSpace), value);
+        }
+        public static bool IsBlockKeyMigrated {
+            get => GetBool(nameof(IsBlockKeyMigrated), false);
+            set => SetBool(nameof(IsBlockKeyMigrated), value);
         }
     }
 }

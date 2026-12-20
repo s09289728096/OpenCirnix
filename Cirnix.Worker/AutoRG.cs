@@ -8,10 +8,14 @@ namespace Cirnix.Worker
 {
     internal static class AutoRG
     {
+        private static readonly object Sync = new object();
         private static readonly Timer Timer;
         private static readonly HangWatchdog Worker;
-        private static int AutoRGCount = 0, LoopedCount = 0;
-        internal static bool IsRunning { get; private set; } = false;
+        private static int AutoRGCount = 0;
+        private static int LoopedCount = 0;
+
+        internal static bool IsRunning { get; private set; }
+
         static AutoRG()
         {
             Worker = new HangWatchdog(0, 0, 10);
@@ -23,33 +27,66 @@ namespace Cirnix.Worker
 
         internal static void RunWorkerAsync(int count)
         {
-            if (IsRunning || count == 0) return;
+            if (count == 0) return;
+            lock (Sync)
+            {
+                if (IsRunning) return;
+                AutoRGCount = count;
+                LoopedCount = 0;
+                IsRunning = true;
+            }
             Timer.Change(0, 1000);
-            IsRunning = true;
-            AutoRGCount = count;
             Actions();
         }
 
         internal static void CancelAsync()
         {
-            if (!IsRunning) return;
+            lock (Sync)
+            {
+                if (!IsRunning) return;
+                CancelAsyncLocked();
+            }
+        }
+
+        private static void CancelAsyncLocked()
+        {
             Worker.Reset();
             Timer.Change(Timeout.Infinite, Timeout.Infinite);
             IsRunning = false;
-            AutoRGCount = LoopedCount = 0;
+            AutoRGCount = 0;
+            LoopedCount = 0;
         }
 
         private static void Actions()
         {
-            SendMsg(false, "/rg");
-            if (AutoRGCount > 0)
+            int target;
+            int current;
+            bool finished = false;
+            lock (Sync)
             {
-                SendMsg(true, string.Format("自動 RG: {0}次", ++LoopedCount));
-                if (LoopedCount >= AutoRGCount)
+                if (!IsRunning) return;
+                target = AutoRGCount;
+                if (target > 0)
                 {
-                    CancelAsync();
-                    SendMsg(true, "自動 RG 功能已停止");
+                    current = ++LoopedCount;
+                    if (current >= target)
+                    {
+                        CancelAsyncLocked();
+                        finished = true;
+                    }
                 }
+                else
+                {
+                    current = 0;
+                }
+            }
+
+            SendMsg(false, "/rg");
+            if (target > 0)
+            {
+                SendMsg(true, Locale.T("Worker.AutoRG.Looping", current));
+                if (finished)
+                    SendMsg(true, Locale.T("Worker.AutoRG.AutoStopped"));
             }
         }
     }

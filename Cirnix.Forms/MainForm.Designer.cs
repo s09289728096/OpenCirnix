@@ -16,9 +16,13 @@
         /// <param name="disposing">"true" if the managed resource should be deleted; otherwise, "false".</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                CleanupLocaleSubscription();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }

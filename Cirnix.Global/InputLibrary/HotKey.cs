@@ -4,11 +4,52 @@ using System.Threading;
 using System.Windows.Forms;
 
 using static Cirnix.Global.Globals;
-
 using static Cirnix.Global.NativeMethods;
 
 namespace Cirnix.Global
 {
+    public enum HotkeyOwner
+    {
+        None = 0,
+        SmartKey = 1,
+        KeyRemap = 2,
+        ChatHotkey = 3,
+        AutoMouse = 4,
+        BlockKey = 5
+    }
+
+    public sealed class HotkeyEntry
+    {
+        public Keys VirtualKey { get; }
+        public bool BlockOnly { get; }
+        public Action<Keys> Function { get; }
+        public Keys TargetKey { get; }
+        public bool Recall { get; }
+        public bool OnlyInGame { get; }
+        public HotkeyOwner Owner { get; }
+        public bool Paused { get; }
+
+        public HotkeyEntry(
+            Keys virtualKey,
+            bool blockOnly,
+            Action<Keys> function,
+            Keys targetKey,
+            bool recall,
+            bool onlyInGame,
+            HotkeyOwner owner,
+            bool paused = false)
+        {
+            VirtualKey = virtualKey;
+            BlockOnly = blockOnly;
+            Function = function;
+            TargetKey = targetKey;
+            Recall = recall;
+            OnlyInGame = onlyInGame;
+            Owner = owner;
+            Paused = paused;
+        }
+    }
+
     public static class Hotkey
     {
         [Flags]
@@ -45,52 +86,38 @@ namespace Cirnix.Global
         public static void SetSmartKey(Keys key, bool isUse)
         {
             int flag = (int)ConvertToSmartKey(key);
-            if (flag == 0 || !((Settings.SmartKeyFlag & flag) == flag ^ isUse))
+            if (flag == (int)SmartKey.None)
                 return;
-            Settings.SmartKeyFlag += isUse ? flag : -flag;
+
+            bool current = (Settings.SmartKeyFlag & flag) == flag;
+            if (current == isUse)
+                return;
+
+            Settings.SmartKeyFlag = isUse
+                ? (Settings.SmartKeyFlag | flag)
+                : (Settings.SmartKeyFlag & ~flag);
+
             if (isKeyReMapped(key))
             {
+                Keys targetKey = GetRemapTarget(key);
+                hotkeyList.UnRegister(key);
                 if (isUse)
-                {
-                    Keys TargetKey = 0;
-                    if ((Keys)Settings.KeyMap7 == key) TargetKey = Keys.NumPad7;
-                    else if ((Keys)Settings.KeyMap8 == key) TargetKey = Keys.NumPad8;
-                    else if ((Keys)Settings.KeyMap4 == key) TargetKey = Keys.NumPad4;
-                    else if ((Keys)Settings.KeyMap5 == key) TargetKey = Keys.NumPad5;
-                    else if ((Keys)Settings.KeyMap1 == key) TargetKey = Keys.NumPad1;
-                    else if ((Keys)Settings.KeyMap2 == key) TargetKey = Keys.NumPad2;
-                    hotkeyList.UnRegister(key);
-                    hotkeyList.Register(key, SmartKeyFunc, TargetKey);
-                }
-                else
-                {
-                    if ((Keys)Settings.KeyMap7 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad7);
-                    else if ((Keys)Settings.KeyMap8 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad8);
-                    else if ((Keys)Settings.KeyMap4 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad4);
-                    else if ((Keys)Settings.KeyMap5 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad5);
-                    else if ((Keys)Settings.KeyMap1 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad1);
-                    else if ((Keys)Settings.KeyMap2 == key)
-                        hotkeyList.Register(key, KeyRemapping, Keys.NumPad2);
-                }
+                    hotkeyList.Register(key, SmartKeyFunc, targetKey, false, true, HotkeyOwner.SmartKey);
+                else if (targetKey != Keys.None)
+                    hotkeyList.Register(key, KeyRemapping, targetKey, false, true, HotkeyOwner.KeyRemap);
             }
-            else if (hotkeyList.IsRegistered(key) ^ isUse)
+            else
             {
-                if (isUse) hotkeyList.Register(key, SmartKeyFunc, key);
-                else hotkeyList.UnRegister(key);
+                hotkeyList.UnRegister(key);
+                if (isUse)
+                    hotkeyList.Register(key, SmartKeyFunc, key, false, true, HotkeyOwner.SmartKey);
             }
         }
 
         public static bool isSmartKey(Keys key)
         {
             int flag = (int)ConvertToSmartKey(key);
-            if ((Settings.SmartKeyFlag & flag) == flag && flag != 0)
-                return true;
-            return false;
+            return flag != (int)SmartKey.None && (Settings.SmartKeyFlag & flag) == flag;
         }
 
         public static SmartKey ConvertToSmartKey(Keys key)
@@ -113,28 +140,11 @@ namespace Cirnix.Global
                 default:     return SmartKey.None;
             }
         }
+
         public static bool IsCross = false;
+
         public static void SmartKeyFunc(Keys key)
         {
-            if (Settings.SmartKeyPreventionType == 3)
-            {
-                keybd_event((byte)Keys.ControlKey, 0, 0, 0x21);
-                if (IsCross)
-                {
-                    keybd_event((byte)Keys.D9, 0, 0, 0x21);
-                    keybd_event((byte)Keys.D9, 0, 2, 0x21);
-                    keybd_event((byte)Keys.D0, 0, 0, 0x21);
-                    keybd_event((byte)Keys.D0, 0, 2, 0x21);
-                }
-                else
-                {
-                    keybd_event((byte)Keys.D0, 0, 0, 0x21);
-                    keybd_event((byte)Keys.D0, 0, 2, 0x21);
-                    keybd_event((byte)Keys.D9, 0, 0, 0x21);
-                    keybd_event((byte)Keys.D9, 0, 2, 0x21);
-                }
-                keybd_event((byte)Keys.ControlKey, 0, 2, 0x21);
-            }
             keybd_event((byte)key, 0, 0, 0x21);
             keybd_event((byte)key, 0, 2, 0x21);
             Thread.Sleep(1);
@@ -142,17 +152,14 @@ namespace Cirnix.Global
             Thread.Sleep(1);
         }
 
-        public static void BlockKeyFunc(Keys key, bool Mode) {
-            if (Mode == true)
-                hotkeyList.Register(key, KeyRemapping, Keys.None);
-            else
-                hotkeyList.UnRegister(key);
+        public static void BlockKeyFunc(Keys key, bool mode)
+        {
+            hotkeyList.SetBlockedKey(key, mode, out _);
         }
-
 
         public static string GetSendKeyString(Keys key)
         {
-            switch(key)
+            switch (key)
             {
                 case Keys.Back:        return "{BACKSPACE}";
                 case Keys.Pause:       return "{BREAK}";
@@ -195,14 +202,15 @@ namespace Cirnix.Global
                 case Keys.Multiply:    return "{MULTIPLY}";
                 case Keys.Divide:      return "{DIVIDE}";
             }
-            return Control.IsKeyLocked(Keys.CapsLock) ? key.ToString().ToUpper() : key.ToString().ToLower();
+            return Control.IsKeyLocked(Keys.CapsLock) ? key.ToString().ToUpperInvariant() : key.ToString().ToLowerInvariant();
         }
 
         public static string GetHotkeyString(Keys key)
         {
-            switch(key)
+            string numPad = Locale.T("Key.NumPadPrefix");
+            switch (key)
             {
-                case 0:                    return "無";
+                case 0:                    return Locale.T("Key.None");
                 case Keys.Escape:          return "Esc";
                 case Keys.Scroll:          return "Scroll Lock";
                 case Keys.Oemtilde:        return "` ~";
@@ -220,21 +228,21 @@ namespace Cirnix.Global
                 case Keys.Oemplus:         return "= +";
                 case Keys.Back:            return "Backspace";
                 case Keys.NumLock:         return "Num Lock";
-                case Keys.Divide:          return "按鍵/";
-                case Keys.Multiply:        return "按鍵*";
-                case Keys.Subtract:        return "按鍵-";
-                case Keys.Add:             return "按鍵+";
-                case Keys.NumPad1:         return "按鍵1";
-                case Keys.NumPad2:         return "按鍵2";
-                case Keys.NumPad3:         return "按鍵3";
-                case Keys.NumPad4:         return "按鍵4";
-                case Keys.NumPad5:         return "按鍵5";
-                case Keys.NumPad6:         return "按鍵6";
-                case Keys.NumPad7:         return "按鍵7";
-                case Keys.NumPad8:         return "按鍵8";
-                case Keys.NumPad9:         return "按鍵9";
-                case Keys.NumPad0:         return "按鍵0";
-                case Keys.Decimal:         return "按鍵.";
+                case Keys.Divide:          return numPad + "/";
+                case Keys.Multiply:        return numPad + "*";
+                case Keys.Subtract:        return numPad + "-";
+                case Keys.Add:             return numPad + "+";
+                case Keys.NumPad1:         return numPad + "1";
+                case Keys.NumPad2:         return numPad + "2";
+                case Keys.NumPad3:         return numPad + "3";
+                case Keys.NumPad4:         return numPad + "4";
+                case Keys.NumPad5:         return numPad + "5";
+                case Keys.NumPad6:         return numPad + "6";
+                case Keys.NumPad7:         return numPad + "7";
+                case Keys.NumPad8:         return numPad + "8";
+                case Keys.NumPad9:         return numPad + "9";
+                case Keys.NumPad0:         return numPad + "0";
+                case Keys.Decimal:         return numPad + ".";
                 case Keys.OemOpenBrackets: return "[ {";
                 case Keys.Oem6:            return "] }";
                 case Keys.Oem5:            return "\\ |";
@@ -243,9 +251,9 @@ namespace Cirnix.Global
                 case Keys.Oemcomma:        return ", <";
                 case Keys.OemPeriod:       return ". >";
                 case Keys.OemQuestion:     return "/ ?";
-                case Keys.KanaMode:        return "한/영";
-                case Keys.Apps:            return "메뉴";
-                case Keys.HanjaMode:       return "한자";
+                case Keys.KanaMode:        return Locale.T("Key.KanaMode");
+                case Keys.Apps:            return Locale.T("Key.Apps");
+                case Keys.HanjaMode:       return Locale.T("Key.HanjaMode");
                 case Keys.Left:            return "←";
                 case Keys.Up:              return "↑";
                 case Keys.Right:           return "→";
@@ -255,22 +263,32 @@ namespace Cirnix.Global
             return key.ToString();
         }
 
+        private static Keys GetRemapTarget(Keys key)
+        {
+            if ((Keys)Settings.KeyMap7 == key) return Keys.NumPad7;
+            if ((Keys)Settings.KeyMap8 == key) return Keys.NumPad8;
+            if ((Keys)Settings.KeyMap4 == key) return Keys.NumPad4;
+            if ((Keys)Settings.KeyMap5 == key) return Keys.NumPad5;
+            if ((Keys)Settings.KeyMap1 == key) return Keys.NumPad1;
+            if ((Keys)Settings.KeyMap2 == key) return Keys.NumPad2;
+            return Keys.None;
+        }
+
         public static bool isKeyReMapped(Keys key)
         {
             int keyInt = (int)key;
-            if (keyInt == Settings.KeyMap7
-             || keyInt == Settings.KeyMap8
-             || keyInt == Settings.KeyMap4
-             || keyInt == Settings.KeyMap5
-             || keyInt == Settings.KeyMap1
-             || keyInt == Settings.KeyMap2)
-                return true;
-            return false;
+            if (keyInt == 0) return false;
+            return keyInt == Settings.KeyMap7
+                || keyInt == Settings.KeyMap8
+                || keyInt == Settings.KeyMap4
+                || keyInt == Settings.KeyMap5
+                || keyInt == Settings.KeyMap1
+                || keyInt == Settings.KeyMap2;
         }
 
         public static bool RegisterReMappedKey(Keys hotkey, Keys key)
         {
-            if (hotkeyList.IsRegistered(hotkey)) return false;
+            if (hotkey == Keys.None || hotkeyList.IsRegistered(hotkey)) return false;
             switch (key)
             {
                 case Keys.NumPad7: Settings.KeyMap7 = (int)hotkey; break;
@@ -281,7 +299,7 @@ namespace Cirnix.Global
                 case Keys.NumPad2: Settings.KeyMap2 = (int)hotkey; break;
                 default: return false;
             }
-            hotkeyList.Register(hotkey, KeyRemapping, key);
+            hotkeyList.Register(hotkey, KeyRemapping, key, false, true, HotkeyOwner.KeyRemap);
             return true;
         }
 
@@ -290,7 +308,7 @@ namespace Cirnix.Global
             if (isKeyReMapped(key))
                 return hotkeyList.UnRegister(key);
 
-            return hotkeyList.RemoveAll(item => item.fk == key) > 0;
+            return hotkeyList.RemoveByTargetKey(key) > 0;
         }
 
         public static void KeyRemapping(Keys key)
@@ -308,10 +326,20 @@ namespace Cirnix.Global
         public bool onlyInGame { get; private set; }
         public Action<Keys> function { get; private set; }
         public Keys fk { get; private set; }
+        public bool blockOnly { get; private set; }
+        public HotkeyOwner owner { get; private set; }
         internal int id { get; private set; }
-        internal bool paused { get; set; } = false;
+        internal bool paused { get; set; }
 
-        internal HotkeyComponent(Keys vk, bool recall, bool onlyInGame, Action<Keys> function, Keys fk, int id)
+        internal HotkeyComponent(
+            Keys vk,
+            bool recall,
+            bool onlyInGame,
+            Action<Keys> function,
+            Keys fk,
+            int id,
+            bool blockOnly = false,
+            HotkeyOwner owner = HotkeyOwner.None)
         {
             this.vk = vk;
             this.recall = recall;
@@ -319,49 +347,203 @@ namespace Cirnix.Global
             this.function = function;
             this.fk = fk;
             this.id = id;
+            this.blockOnly = blockOnly;
+            this.owner = owner;
         }
     }
 
     public sealed class HotkeyList : List<HotkeyComponent>
     {
-        private int seq = 0;
-        public void Register(Keys vk, Action<Keys> function, Keys fk, bool recall = false, bool onlyInGame = true)
+        private readonly object _sync = new object();
+        private HotkeyEntry[] _snapshot = new HotkeyEntry[256];
+        private int _seq = 0;
+
+        public HotkeyEntry GetEntry(int vkCode)
         {
-            Add(new HotkeyComponent(vk, recall, onlyInGame, function, fk, seq));
-            //RegisterHotKey(GlobalHandle, seq++, 0, vk);
+            if ((uint)vkCode >= 256u) return null;
+            return Volatile.Read(ref _snapshot)[vkCode];
         }
 
-        public bool IsRegistered(Keys vk) => hotkeyList.FindIndex(item => item.vk == vk) != -1;
+        public bool TryGetOwner(Keys key, out HotkeyOwner owner)
+        {
+            HotkeyEntry entry = GetEntry((int)key);
+            if (entry != null && entry.Owner != HotkeyOwner.None)
+            {
+                owner = entry.Owner;
+                return true;
+            }
+            owner = HotkeyOwner.None;
+            return false;
+        }
+
+        public bool SetBlockedKey(Keys key, bool enabled, out HotkeyOwner conflictOwner)
+        {
+            conflictOwner = HotkeyOwner.None;
+            int vk = (int)key;
+            if ((uint)vk >= 256u) return false;
+
+            lock (_sync)
+            {
+                HotkeyComponent existing = FindLast(item => item.vk == key);
+                if (enabled)
+                {
+                    if (existing != null && existing.owner != HotkeyOwner.BlockKey)
+                    {
+                        conflictOwner = existing.owner;
+                        return false;
+                    }
+                    if (existing != null && existing.owner == HotkeyOwner.BlockKey && existing.blockOnly && !existing.paused)
+                    {
+                        return true;
+                    }
+
+                    RemoveAll(item => item.vk == key);
+                    Add(new HotkeyComponent(key, false, true, null, Keys.None, _seq++, blockOnly: true, owner: HotkeyOwner.BlockKey));
+                    PublishSnapshotLocked();
+                    return true;
+                }
+
+                if (existing != null && existing.owner != HotkeyOwner.BlockKey)
+                {
+                    conflictOwner = existing.owner;
+                    return true;
+                }
+
+                int removed = RemoveAll(item => item.vk == key && item.owner == HotkeyOwner.BlockKey);
+                if (removed > 0)
+                    PublishSnapshotLocked();
+                return true;
+            }
+        }
+
+        public void Register(Keys vk, Action<Keys> function, Keys fk, bool recall = false, bool onlyInGame = true)
+        {
+            HotkeyOwner inferred = InferOwner(function, fk);
+            Register(vk, function, fk, recall, onlyInGame, inferred);
+        }
+
+        public void Register(Keys vk, Action<Keys> function, Keys fk, bool recall, bool onlyInGame, HotkeyOwner owner)
+        {
+            if (vk == Keys.None) return;
+            lock (_sync)
+            {
+                bool blockOnly = owner == HotkeyOwner.BlockKey && fk == Keys.None;
+                RemoveAll(item => item.vk == vk);
+                Add(new HotkeyComponent(vk, recall, onlyInGame, blockOnly ? null : function, fk, _seq++, blockOnly, owner));
+                PublishSnapshotLocked();
+            }
+        }
+
+        public bool IsRegistered(Keys vk)
+        {
+            return GetEntry((int)vk) != null;
+        }
 
         public void Pause(Keys vk)
         {
-            foreach (var item in FindAll(item => item.vk == vk && !item.paused))
+            lock (_sync)
             {
-                UnregisterHotKey(GlobalHandle, item.id);
-                item.paused = true;
+                bool changed = false;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (this[i].vk == vk && !this[i].paused)
+                    {
+                        this[i].paused = true;
+                        changed = true;
+                    }
+                }
+                if (changed) PublishSnapshotLocked();
             }
         }
 
         public void Resume(Keys vk)
         {
-            foreach (var item in FindAll(item => item.vk == vk && item.paused))
+            lock (_sync)
             {
-                RegisterHotKey(GlobalHandle, item.id, 0, item.vk);
-                item.paused = false;
+                bool changed = false;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (this[i].vk == vk && this[i].paused)
+                    {
+                        this[i].paused = false;
+                        changed = true;
+                    }
+                }
+                if (changed) PublishSnapshotLocked();
             }
         }
 
-
         public bool UnRegister(Keys vk)
         {
-            bool ret = false;
-            foreach (var item in FindAll(item => item.vk == vk))
+            lock (_sync)
             {
-                //UnregisterHotKey(GlobalHandle, item.id);
-                Remove(item);
-                ret = true;
+                int removed = RemoveAll(item => item.vk == vk);
+                if (removed > 0)
+                {
+                    PublishSnapshotLocked();
+                    return true;
+                }
+                return false;
             }
-            return ret;
+        }
+
+        public int RemoveByTargetKey(Keys fk)
+        {
+            lock (_sync)
+            {
+                int removed = RemoveAll(item => item.fk == fk && item.owner == HotkeyOwner.KeyRemap);
+                if (removed == 0)
+                    removed = RemoveAll(item => item.fk == fk);
+                if (removed > 0)
+                    PublishSnapshotLocked();
+                return removed;
+            }
+        }
+
+        public void ClearAll()
+        {
+            lock (_sync)
+            {
+                Clear();
+                PublishSnapshotLocked();
+            }
+        }
+
+        public void RebuildSnapshot()
+        {
+            lock (_sync)
+            {
+                PublishSnapshotLocked();
+            }
+        }
+
+        private static HotkeyOwner InferOwner(Action<Keys> function, Keys fk)
+        {
+            if (function == Hotkey.SmartKeyFunc) return HotkeyOwner.SmartKey;
+            if (function == Hotkey.KeyRemapping)
+                return fk == Keys.None ? HotkeyOwner.BlockKey : HotkeyOwner.KeyRemap;
+            return HotkeyOwner.ChatHotkey;
+        }
+
+        private void PublishSnapshotLocked()
+        {
+            HotkeyEntry[] next = new HotkeyEntry[256];
+            for (int i = 0; i < Count; i++)
+            {
+                HotkeyComponent item = this[i];
+                int vk = (int)item.vk;
+                if ((uint)vk >= 256u) continue;
+                next[vk] = new HotkeyEntry(
+                    item.vk,
+                    item.blockOnly,
+                    item.function,
+                    item.fk,
+                    item.recall,
+                    item.onlyInGame,
+                    item.owner,
+                    item.paused);
+            }
+            Volatile.Write(ref _snapshot, next);
         }
     }
 }

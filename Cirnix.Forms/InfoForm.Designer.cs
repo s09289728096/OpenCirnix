@@ -13,9 +13,14 @@
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                CleanupLocaleSubscription();
+                DisposeRequestCts();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -181,7 +186,7 @@
             this.metroLabel2.Size = new System.Drawing.Size(256, 20);
             this.metroLabel2.Style = MetroFramework.MetroColorStyle.Blue;
             this.metroLabel2.TabIndex = 75;
-            this.metroLabel2.Text = "中文化: s09289728096@github";
+            this.metroLabel2.Text = "多語系維護: s09289728096@github";
             this.metroLabel2.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.metroLabel2.UseStyleColors = true;
             // 

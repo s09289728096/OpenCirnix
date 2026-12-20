@@ -13,9 +13,14 @@
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                DetachEvents();
+                _toolTip.Dispose();
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
             base.Dispose(disposing);
         }
@@ -73,11 +78,11 @@
             // 
             this.Label_Title.BackColor = System.Drawing.Color.Transparent;
             this.Label_Title.Font = new System.Drawing.Font("Malgun Gothic", 9F);
-            this.Label_Title.Location = new System.Drawing.Point(180, 10);
+            this.Label_Title.Location = new System.Drawing.Point(150, 10);
             this.Label_Title.Name = "Label_Title";
-            this.Label_Title.Size = new System.Drawing.Size(160, 20);
+            this.Label_Title.Size = new System.Drawing.Size(256, 20);
             this.Label_Title.TabIndex = 10;
-            this.Label_Title.Text = "M16 伺服器 - 玩家分佈圖";
+            this.Label_Title.Text = "FateAnother - 玩家分佈圖";
             this.Label_Title.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // RB_Player
@@ -87,7 +92,7 @@
             this.RB_Player.Location = new System.Drawing.Point(3, 38);
             this.RB_Player.Margin = new System.Windows.Forms.Padding(0);
             this.RB_Player.Name = "RB_Player";
-            this.RB_Player.Size = new System.Drawing.Size(54, 23);
+            this.RB_Player.Size = new System.Drawing.Size(58, 23);
             this.RB_Player.TabIndex = 95;
             this.RB_Player.Text = "玩家";
             this.RB_Player.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -101,7 +106,7 @@
             this.RB_Map.Location = new System.Drawing.Point(3, 15);
             this.RB_Map.Margin = new System.Windows.Forms.Padding(0);
             this.RB_Map.Name = "RB_Map";
-            this.RB_Map.Size = new System.Drawing.Size(54, 23);
+            this.RB_Map.Size = new System.Drawing.Size(58, 23);
             this.RB_Map.TabIndex = 94;
             this.RB_Map.TabStop = true;
             this.RB_Map.Text = "地圖";
@@ -128,9 +133,9 @@
             this.CB_DisplayAll.Location = new System.Drawing.Point(75, 413);
             this.CB_DisplayAll.Margin = new System.Windows.Forms.Padding(1);
             this.CB_DisplayAll.Name = "CB_DisplayAll";
-            this.CB_DisplayAll.Size = new System.Drawing.Size(70, 16);
+            this.CB_DisplayAll.Size = new System.Drawing.Size(92, 16);
             this.CB_DisplayAll.TabIndex = 97;
-            this.CB_DisplayAll.Text = "完整符號";
+            this.CB_DisplayAll.Text = "全部顯示";
             this.CB_DisplayAll.UseVisualStyleBackColor = false;
             this.CB_DisplayAll.CheckedChanged += new System.EventHandler(this.RoomStatisticsRefresh);
             // 
@@ -138,10 +143,10 @@
             // 
             this.CB_IgnoreVersion.BackColor = System.Drawing.Color.Transparent;
             this.CB_IgnoreVersion.Font = new System.Drawing.Font("Malgun Gothic", 8F);
-            this.CB_IgnoreVersion.Location = new System.Drawing.Point(75, 398);
+            this.CB_IgnoreVersion.Location = new System.Drawing.Point(75, 395);
             this.CB_IgnoreVersion.Margin = new System.Windows.Forms.Padding(1);
             this.CB_IgnoreVersion.Name = "CB_IgnoreVersion";
-            this.CB_IgnoreVersion.Size = new System.Drawing.Size(70, 16);
+            this.CB_IgnoreVersion.Size = new System.Drawing.Size(92, 16);
             this.CB_IgnoreVersion.TabIndex = 98;
             this.CB_IgnoreVersion.Text = "忽略版本";
             this.CB_IgnoreVersion.UseVisualStyleBackColor = false;
@@ -151,9 +156,9 @@
             // 
             this.Label_Players.BackColor = System.Drawing.Color.Transparent;
             this.Label_Players.Font = new System.Drawing.Font("Malgun Gothic", 8F);
-            this.Label_Players.Location = new System.Drawing.Point(69, 60);
+            this.Label_Players.Location = new System.Drawing.Point(82, 60);
             this.Label_Players.Name = "Label_Players";
-            this.Label_Players.Size = new System.Drawing.Size(34, 15);
+            this.Label_Players.Size = new System.Drawing.Size(70, 15);
             this.Label_Players.TabIndex = 99;
             this.Label_Players.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
@@ -163,7 +168,7 @@
             this.label1.Font = new System.Drawing.Font("Malgun Gothic", 8F);
             this.label1.Location = new System.Drawing.Point(4, 45);
             this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(70, 15);
+            this.label1.Size = new System.Drawing.Size(76, 15);
             this.label1.TabIndex = 100;
             this.label1.Text = "開放房間數:";
             this.label1.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
@@ -174,7 +179,7 @@
             this.label2.Font = new System.Drawing.Font("Malgun Gothic", 8F);
             this.label2.Location = new System.Drawing.Point(4, 60);
             this.label2.Name = "label2";
-            this.label2.Size = new System.Drawing.Size(70, 15);
+            this.label2.Size = new System.Drawing.Size(76, 15);
             this.label2.TabIndex = 101;
             this.label2.Text = "玩家數:";
             this.label2.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
@@ -183,9 +188,9 @@
             // 
             this.Label_TotalRoom.BackColor = System.Drawing.Color.Transparent;
             this.Label_TotalRoom.Font = new System.Drawing.Font("Malgun Gothic", 8F);
-            this.Label_TotalRoom.Location = new System.Drawing.Point(69, 45);
+            this.Label_TotalRoom.Location = new System.Drawing.Point(82, 45);
             this.Label_TotalRoom.Name = "Label_TotalRoom";
-            this.Label_TotalRoom.Size = new System.Drawing.Size(34, 15);
+            this.Label_TotalRoom.Size = new System.Drawing.Size(70, 15);
             this.Label_TotalRoom.TabIndex = 102;
             this.Label_TotalRoom.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
@@ -193,9 +198,9 @@
             // 
             this.Label_TotalPlayers.BackColor = System.Drawing.Color.Transparent;
             this.Label_TotalPlayers.Font = new System.Drawing.Font("Malgun Gothic", 8F);
-            this.Label_TotalPlayers.Location = new System.Drawing.Point(69, 75);
+            this.Label_TotalPlayers.Location = new System.Drawing.Point(82, 75);
             this.Label_TotalPlayers.Name = "Label_TotalPlayers";
-            this.Label_TotalPlayers.Size = new System.Drawing.Size(34, 15);
+            this.Label_TotalPlayers.Size = new System.Drawing.Size(70, 15);
             this.Label_TotalPlayers.TabIndex = 103;
             this.Label_TotalPlayers.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
@@ -205,7 +210,7 @@
             this.label4.Font = new System.Drawing.Font("Malgun Gothic", 8F);
             this.label4.Location = new System.Drawing.Point(4, 75);
             this.label4.Name = "label4";
-            this.label4.Size = new System.Drawing.Size(70, 15);
+            this.label4.Size = new System.Drawing.Size(76, 15);
             this.label4.TabIndex = 104;
             this.label4.Text = "連線玩家數:";
             this.label4.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
@@ -233,8 +238,9 @@
             this.Padding = new System.Windows.Forms.Padding(4, 30, 4, 5);
             this.Resizable = false;
             this.ShadowType = MetroFramework.Forms.MetroFormShadowType.AeroShadow;
-            this.Text = "M16 伺服器 - 玩家分佈圖";
+            this.Text = "FateAnother - 玩家分佈圖";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.RoomListStatistics_FormClosing);
+            this.Shown += new System.EventHandler(this.RoomListStatistics_Shown);
             ((System.ComponentModel.ISupportInitialize)(this.StatisticsChart)).EndInit();
             this.groupBox1.ResumeLayout(false);
             this.ResumeLayout(false);
