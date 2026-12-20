@@ -72,7 +72,8 @@ jobs:
           $vsInstallPath = & $vswhere -latest -property installationPath | Select-Object -First 1
           $v142PropsCandidates = @(
             (Join-Path $vsInstallPath 'MSBuild\Microsoft\VC\v160\Platforms\Win32\PlatformToolsets\v142\Toolset.props'),
-            (Join-Path $vsInstallPath 'MSBuild\Microsoft\VC\v170\Platforms\Win32\PlatformToolsets\v142\Toolset.props')
+            (Join-Path $vsInstallPath 'MSBuild\Microsoft\VC\v170\Platforms\Win32\PlatformToolsets\v142\Toolset.props'),
+            (Join-Path $vsInstallPath 'MSBuild\Microsoft\VC\v180\Platforms\Win32\PlatformToolsets\v142\Toolset.props')
           )
           $v142Found = $v142PropsCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $v142Found) {
@@ -80,34 +81,50 @@ jobs:
           }
           Write-Host "Found v142 Win32 toolset: $v142Found"
 
-          foreach ($fw in @('v4.5.2', 'v4.6.2')) {
-            $refPack = Join-Path ${env:ProgramFiles(x86)} "Reference Assemblies\Microsoft\Framework\.NETFramework\$fw"
-            if (-not (Test-Path $refPack)) {
-              throw ".NET Framework $fw targeting pack not found at $refPack"
-            }
-            Write-Host "Found .NET Framework targeting pack: $refPack"
+          $refPack462 = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.6.2\RedistList\FrameworkList.xml'
+          if (-not (Test-Path $refPack462)) {
+            throw ".NET Framework v4.6.2 targeting pack not found at $refPack462"
           }
+          Write-Host "Found .NET Framework v4.6.2 targeting pack: $refPack462"
 
       - name: Checkout OpenCirnix
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: OpenCirnix
 
       - name: Checkout pinned CirnoLib
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: s09289728096/CirnoLib
           ref: 0439980c47396fbfdad5064adee71b51fd2fc201
           path: CirnoLib
 
+      - name: Ensure CirnoLib targets installed .NET Framework pack
+        run: |
+          $refPack452 = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.5.2\RedistList\FrameworkList.xml'
+          if (Test-Path $refPack452) {
+            Write-Host "Found .NET Framework v4.5.2 targeting pack; keeping CirnoLib at v4.5.2."
+          } else {
+            Write-Host ".NET Framework v4.5.2 targeting pack is absent on this runner; retargeting ephemeral CirnoLib checkout to v4.6.2."
+            $cirnoProjects = Get-ChildItem -Path 'CirnoLib' -Recurse -Filter '*.csproj' | Where-Object { $_.FullName -notmatch '\\CirnoLibCore\\' }
+            foreach ($proj in $cirnoProjects) {
+              $xml = [System.IO.File]::ReadAllText($proj.FullName, [System.Text.Encoding]::UTF8)
+              if ($xml -match '<TargetFrameworkVersion>v4\.5\.2</TargetFrameworkVersion>') {
+                $updated = $xml -replace '<TargetFrameworkVersion>v4\.5\.2</TargetFrameworkVersion>', '<TargetFrameworkVersion>v4.6.2</TargetFrameworkVersion>'
+                [System.IO.File]::WriteAllText($proj.FullName, $updated, [System.Text.Encoding]::UTF8)
+                Write-Host "  Retargeted $($proj.Name) -> v4.6.2"
+              }
+            }
+          }
+
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
-          path: ~\nuget\packages
+          path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('OpenCirnix/**/*.csproj', 'CirnoLib/**/*.csproj', '**/packages.config') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
@@ -219,76 +236,8 @@ jobs:
 
           $globalDll = (Resolve-Path 'OpenCirnix\Cirnix.Global\bin\x86\Release\Cirnix.Global.dll').Path
           $exeFullPath = (Resolve-Path $exePath).Path
+          $verifyScript = (Resolve-Path 'OpenCirnix\.github\scripts\verify-release-resources.ps1').Path
 
-          $verifyScript = Join-Path $env:RUNNER_TEMP 'verify_resources.ps1'
-          $scriptBody = @'
-          param(
-            [string]$GlobalDll,
-            [string]$ExeFullPath,
-            [string]$ExpectedMixSha256
-          )
-          $ErrorActionPreference = 'Stop'
-          $globalAsm = [System.Reflection.Assembly]::LoadFrom($GlobalDll)
-          $globalResources = $globalAsm.GetManifestResourceNames()
-          foreach ($localeRes in @(
-            'Cirnix.Global.Localization.Resources.zh-TW.json',
-            'Cirnix.Global.Localization.Resources.zh-CN.json',
-            'Cirnix.Global.Localization.Resources.ko-KR.json'
-          )) {
-            if ($globalResources -notcontains $localeRes) {
-              throw "Missing embedded locale resource in Cirnix.Global.dll: $localeRes"
-            }
-          }
-
-          $mixBytes = [Cirnix.Global.Properties.Resources]::Cirnix
-          if ($null -eq $mixBytes -or $mixBytes.Length -eq 0) {
-            throw 'Embedded Cirnix.mix resource is empty.'
-          }
-          $sha = [System.Security.Cryptography.SHA256]::Create()
-          try {
-            $embeddedHash = ([System.BitConverter]::ToString($sha.ComputeHash($mixBytes))).Replace('-', '').ToLowerInvariant()
-          } finally {
-            $sha.Dispose()
-          }
-          Write-Host "Embedded Cirnix.mix SHA-256: $embeddedHash"
-          if ($embeddedHash -ne $ExpectedMixSha256) {
-            throw "Embedded Cirnix.mix hash mismatch: expected '$ExpectedMixSha256', got '$embeddedHash'"
-          }
-
-          $exeAsm = [System.Reflection.Assembly]::ReflectionOnlyLoad([System.IO.File]::ReadAllBytes($ExeFullPath))
-          $exeResources = $exeAsm.GetManifestResourceNames()
-          $requiredResources = @(
-            'costura.cirnix.forms.dll.compressed',
-            'costura.cirnix.global.dll.compressed',
-            'costura.cirnix.keyhook.dll.compressed',
-            'costura.cirnix.memory.dll.compressed',
-            'costura.cirnix.worker.dll.compressed',
-            'costura.cirnolib.dll.compressed',
-            'costura.cirnolib.format.dll.compressed',
-            'costura.cirnolib.jass.dll.compressed',
-            'costura.cirnolib.mpq.dll.compressed',
-            'costura.metroframework.dll.compressed',
-            'costura.modernfolderbrowserdialog.dll.compressed',
-            'costura.naudio.dll.compressed',
-            'costura.newtonsoft.json.dll.compressed',
-            'costura32.magick.native-q8-x86.dll.compressed'
-          )
-          foreach ($res in $requiredResources) {
-            if ($exeResources -notcontains $res) {
-              throw "Missing Costura embedded resource in Cirnix.exe: $res"
-            }
-          }
-          foreach ($forbiddenRes in @(
-            'costura.cirnix.serverstatus.dll.compressed',
-            'costura.websocket-sharp.dll.compressed'
-          )) {
-            if ($exeResources -contains $forbiddenRes) {
-              throw "Legacy removed dependency is still embedded in Cirnix.exe: $forbiddenRes"
-            }
-          }
-          Write-Host "Verified embedded locales, Cirnix.mix hash, and Costura resources."
-'@
-          [System.IO.File]::WriteAllText($verifyScript, $scriptBody, (New-Object System.Text.UTF8Encoding($false)))
           & $ps32 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $verifyScript -GlobalDll $globalDll -ExeFullPath $exeFullPath -ExpectedMixSha256 $env:EXPECTED_MIX_SHA256
           if ($LASTEXITCODE -ne 0) { throw "Embedded resource verification failed with exit code $LASTEXITCODE" }
 
@@ -362,7 +311,7 @@ jobs:
           Write-Host "SHA256SUMS.txt:`n$sumsContent"
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenCirnix-${{ steps.meta.outputs.tag }}
           path: dist/*
@@ -372,12 +321,14 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.meta.outputs.tag }}
           IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
         run: |
           $zipName = "OpenCirnix-$env:TAG.zip"
           $ghArgs = @(
             'release', 'create', $env:TAG,
+            '--repo', $env:GH_REPO,
             'dist\Cirnix.exe',
             "dist\$zipName",
             'dist\SHA256SUMS.txt',
